@@ -1,0 +1,25 @@
+<script lang="ts">
+  import { cn, type ClassValue } from '$lib/utils/cn'
+
+  let props: { class?: ClassValue } = $props()
+</script>
+
+<!-- Icon from Lucide - https://github.com/lucide-icons/lucide/blob/main/LICENSE -->
+<svg
+  class={cn(props.class)}
+  xmlns="http://www.w3.org/2000/svg"
+  width="1em"
+  height="1em"
+  viewBox="0 0 24 24"
+>
+  <g
+    fill="none"
+    stroke="currentColor"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="2"
+  >
+    <path d="M12 13v8m-7-4.25A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742" />
+    <path d="m9 16l3-3l3 3" />
+  </g>
+</svg>

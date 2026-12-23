@@ -1,0 +1,17 @@
+node_modules
+.svelte-kit
+build
+.git
+.gitignore
+.vscode
+.env
+.env.*
+!.env.example
+content
+static/files
+static/images
+*.log
+*.md
+!README.md
+coverage
+dist

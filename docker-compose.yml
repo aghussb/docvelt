@@ -1,0 +1,23 @@
+services:
+  docvelt:
+    container_name: docvelt
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - '${DOCVELT_PORT:-3479}:3479'
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3479
+      ORIGIN: ${DOCVELT_ORIGIN:-http://localhost:${DOCVELT_PORT:-3479}}
+      BODY_SIZE_LIMIT: 30M
+    volumes:
+      - ./content:/app/content
+      - ./static/files:/app/static/files
+      - ./static/images:/app/static/images
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - 'dev.dozzle.url=http://localhost:${DOCVELT_PORT:-3479}'
