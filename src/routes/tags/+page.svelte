@@ -145,7 +145,7 @@
     <div class="grid gap-2 sm:grid-cols-2">
       {#each tagsData.missingTags as doc (doc.slug)}
         <a
-          href={`/edit/${doc.slug}`}
+          href={data.readOnly ? `/docs/${doc.slug}` : `/edit/${doc.slug}`}
           class="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated p-3.5 transition-colors hover:border-accent-strong/50"
         >
           <div class="min-w-0">
@@ -155,7 +155,7 @@
           <span
             class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-strong"
           >
-            <span>Edit</span>
+            <span>{data.readOnly ? 'Buka' : 'Edit'}</span>
             <LucideArrowRight class="size-3 shrink-0" />
           </span>
         </a>
@@ -165,7 +165,7 @@
     <div class="grid gap-2 sm:grid-cols-2">
       {#each tagsData.missingDescription as doc (doc.slug)}
         <a
-          href={`/edit/${doc.slug}`}
+          href={data.readOnly ? `/docs/${doc.slug}` : `/edit/${doc.slug}`}
           class="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated p-3.5 transition-colors hover:border-accent-strong/50"
         >
           <div class="min-w-0">
@@ -175,7 +175,7 @@
           <span
             class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-strong"
           >
-            <span>Edit</span>
+            <span>{data.readOnly ? 'Buka' : 'Edit'}</span>
             <LucideArrowRight class="size-3 shrink-0" />
           </span>
         </a>

@@ -1,5 +1,8 @@
+import { isReadOnlyMode } from '$lib/server/config'
 import { getCollections, getDocTree } from '$lib/server/docs'
 import type { LayoutServerLoad } from './$types'
+
+export const prerender = isReadOnlyMode()
 
 export const load: LayoutServerLoad = async ({ locals, depends }) => {
   depends('app:docs')
@@ -8,6 +11,7 @@ export const load: LayoutServerLoad = async ({ locals, depends }) => {
     collections,
     tree,
     theme: locals.theme,
-    sidebarCollapsed: locals.sidebarCollapsed
+    sidebarCollapsed: locals.sidebarCollapsed,
+    readOnly: isReadOnlyMode()
   }
 }

@@ -24,9 +24,9 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
 # Local docs & uploaded assets
-/content/*
-!/content/.gitkeep
-/static/files/*
-!/static/files/.gitkeep
-/static/images/*
-!/static/images/.gitkeep
+# /content/*
+# !/content/.gitkeep
+# /static/files/*
+# !/static/files/.gitkeep
+# /static/images/*
+# !/static/images/.gitkeep

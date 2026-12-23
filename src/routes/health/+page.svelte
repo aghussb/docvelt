@@ -125,12 +125,14 @@
               </p>
             </div>
 
-            <a
-              href={`/edit/${item.sourceSlug}`}
-              class="shrink-0 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent-strong hover:text-accent-strong"
-            >
-              Perbaiki
-            </a>
+            {#if !data.readOnly}
+              <a
+                href={`/edit/${item.sourceSlug}`}
+                class="shrink-0 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent-strong hover:text-accent-strong"
+              >
+                Perbaiki
+              </a>
+            {/if}
           </div>
         {/each}
       </div>

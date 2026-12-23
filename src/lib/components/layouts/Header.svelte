@@ -22,6 +22,7 @@
   import type { DocCollection, DocDocument } from '$lib/types/docs'
   import { cn } from '$lib/utils/cn'
 
+  const readOnly = $derived(Boolean(page.data.readOnly))
   const isDocsRoute = $derived(page.url.pathname.startsWith('/docs'))
   const isGraphRoute = $derived(page.url.pathname.startsWith('/graph'))
   const currentDoc = $derived(isDocsRoute ? (page.data.doc as DocDocument | undefined) : undefined)
@@ -169,25 +170,29 @@
           </UITooltip>
         </div>
 
-        <a
-          href={`/edit/${currentDoc.slug}`}
-          class="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-bg px-3 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none lg:inline-flex"
-        >
-          <LucidePencil class="size-3.5" />
-          <span>Edit halaman</span>
-        </a>
+        {#if !readOnly}
+          <a
+            href={`/edit/${currentDoc.slug}`}
+            class="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-bg px-3 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none lg:inline-flex"
+          >
+            <LucidePencil class="size-3.5" />
+            <span>Edit halaman</span>
+          </a>
+        {/if}
       {/if}
 
-      <UIButton
-        variant="outline"
-        size="sm"
-        title="Tambah halaman baru"
-        onclick={() => uiStore.openCreateModal()}
-        class="hidden h-9 rounded-lg sm:inline-flex"
-      >
-        <LucidePlus class="size-4" />
-        <span>Baru</span>
-      </UIButton>
+      {#if !readOnly}
+        <UIButton
+          variant="outline"
+          size="sm"
+          title="Tambah halaman baru"
+          onclick={() => uiStore.openCreateModal()}
+          class="hidden h-9 rounded-lg sm:inline-flex"
+        >
+          <LucidePlus class="size-4" />
+          <span>Baru</span>
+        </UIButton>
+      {/if}
 
       <button
         type="button"

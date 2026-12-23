@@ -43,6 +43,7 @@
   let comboOpen = $state(false)
   let comboQuery = $state('')
 
+  const readOnly = $derived(Boolean(page.data.readOnly))
   const collections = $derived((page.data.collections ?? []) as DocCollection[])
   const activeCollectionId = $derived((page.data.activeCollection ?? '') as string)
   const activeCollection = $derived(
@@ -324,15 +325,17 @@
       {/key}
     </button>
 
-    <!-- Right: Quick Edit Button (pencil) next to Vertical Ellipsis (⋮) -->
-    <a
-      href="/edit/{doc.slug}"
-      aria-label="Edit halaman"
-      title="Edit halaman"
-      class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted hover:text-accent-strong motion-reduce:transition-none"
-    >
-      <LucidePencil class="size-4" />
-    </a>
+    {#if !readOnly}
+      <!-- Right: Quick Edit Button (pencil) next to Vertical Ellipsis (⋮) -->
+      <a
+        href="/edit/{doc.slug}"
+        aria-label="Edit halaman"
+        title="Edit halaman"
+        class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted hover:text-accent-strong motion-reduce:transition-none"
+      >
+        <LucidePencil class="size-4" />
+      </a>
+    {/if}
 
     <!-- Right: Vertical Ellipsis (⋮) -> Slides this bar UP to reveal actions below -->
     <button
@@ -424,17 +427,19 @@
               />
             </button>
 
-            <button
-              type="button"
-              aria-label="Tambah halaman baru"
-              onclick={() => {
-                closeSheet()
-                uiStore.openCreateModal()
-              }}
-              class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none"
-            >
-              <LucidePlus class="size-4" />
-            </button>
+            {#if !readOnly}
+              <button
+                type="button"
+                aria-label="Tambah halaman baru"
+                onclick={() => {
+                  closeSheet()
+                  uiStore.openCreateModal()
+                }}
+                class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none"
+              >
+                <LucidePlus class="size-4" />
+              </button>
+            {/if}
           </div>
 
           {#if comboOpen}

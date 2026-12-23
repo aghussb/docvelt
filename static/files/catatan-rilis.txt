@@ -1,0 +1,5 @@
+Catatan Rilis docvelt v1.0.0
+
+- Tambah Graph View & Mind Map (Apache ECharts)
+- Tambah Upload & Kartu Download File
+- Tambah Expandable Split Divider

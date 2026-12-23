@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
+  import { page } from '$app/state'
   import { Debounced, onClickOutside } from 'runed'
   import { fade, scale } from 'svelte/transition'
   import { apiSearchDocs } from '$lib/api/docs'
@@ -43,6 +44,7 @@
     selectedTag ? results.filter((item) => (item.tags ?? []).includes(selectedTag!)) : results
   )
   let sourceLabel = $state<'pagefind' | 'live'>('live')
+  const readOnly = $derived(Boolean(page.data.readOnly))
   let activeIndex = $state(0)
   let pagefindApi: PagefindInstance | null = null
   let pagefindChecked = false
@@ -121,6 +123,16 @@
               return
             }
           }
+        }
+
+        if (readOnly) {
+          if (!cancelled) {
+            results = []
+            sourceLabel = 'pagefind'
+            activeIndex = 0
+            loading = false
+          }
+          return
         }
 
         const res = await apiSearchDocs(q, controller.signal)

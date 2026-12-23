@@ -30,6 +30,7 @@
   import { cn } from '$lib/utils/cn'
   import { fuzzyFilter } from '$lib/utils/fuzzy'
 
+  const readOnly = $derived(Boolean(page.data.readOnly))
   const collections = $derived((page.data.collections ?? []) as DocCollection[])
   const totalPages = $derived(collections.reduce((sum, c) => sum + c.pageCount, 0))
 
@@ -659,15 +660,17 @@
               <LucideArrowRight class="hidden size-4 shrink-0 sm:inline" />
             </a>
 
-            <UIButton
-              variant="outline"
-              size="md"
-              class="h-10 justify-center rounded-xl px-3.5 text-xs sm:px-4 sm:text-sm"
-              onclick={() => uiStore.openCreateModal()}
-            >
-              <LucidePlus class="size-4 shrink-0" />
-              <span class="truncate">Halaman Baru</span>
-            </UIButton>
+            {#if !readOnly}
+              <UIButton
+                variant="outline"
+                size="md"
+                class="h-10 justify-center rounded-xl px-3.5 text-xs sm:px-4 sm:text-sm"
+                onclick={() => uiStore.openCreateModal()}
+              >
+                <LucidePlus class="size-4 shrink-0" />
+                <span class="truncate">Halaman Baru</span>
+              </UIButton>
+            {/if}
 
             <!-- Representative mini-header pill slightly raised above Halaman Baru (no Ctrl+K kbd) -->
             <div
@@ -916,17 +919,19 @@
         {/if}
       </div>
 
-      <UIButton
-        variant="ghost"
-        size="sm"
-        ariaLabel="Tambah koleksi baru"
-        title="Tambah koleksi baru"
-        class="h-8 w-8 shrink-0 px-0 sm:w-auto sm:px-2.5"
-        onclick={() => uiStore.openCollectionModal({ mode: 'create' })}
-      >
-        <LucidePlus class="size-3.5" />
-        <span class="hidden sm:inline">Koleksi</span>
-      </UIButton>
+      {#if !readOnly}
+        <UIButton
+          variant="ghost"
+          size="sm"
+          ariaLabel="Tambah koleksi baru"
+          title="Tambah koleksi baru"
+          class="h-8 w-8 shrink-0 px-0 sm:w-auto sm:px-2.5"
+          onclick={() => uiStore.openCollectionModal({ mode: 'create' })}
+        >
+          <LucidePlus class="size-3.5" />
+          <span class="hidden sm:inline">Koleksi</span>
+        </UIButton>
+      {/if}
 
       {#if sheet}
         <button
@@ -992,33 +997,35 @@
             </a>
 
             <div class="flex shrink-0 items-center gap-1">
-              <a
-                href={`/api/collections/${encodeURIComponent(col.id)}/export`}
-                download={`${col.id}.zip`}
-                title={`Ekspor ${col.title} (.zip)`}
-                aria-label={`Ekspor koleksi ${col.title} ke ZIP`}
-                class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-accent-strong group-hover:flex motion-reduce:transition-none"
-              >
-                <LucideDownload class="size-3.5" />
-              </a>
+              {#if !readOnly}
+                <a
+                  href={`/api/collections/${encodeURIComponent(col.id)}/export`}
+                  download={`${col.id}.zip`}
+                  title={`Ekspor ${col.title} (.zip)`}
+                  aria-label={`Ekspor koleksi ${col.title} ke ZIP`}
+                  class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-accent-strong group-hover:flex motion-reduce:transition-none"
+                >
+                  <LucideDownload class="size-3.5" />
+                </a>
 
-              <button
-                type="button"
-                title="Edit / Hapus Koleksi"
-                aria-label={`Kelola koleksi ${col.title}`}
-                onclick={() =>
-                  uiStore.openCollectionModal({
-                    mode: 'edit',
-                    collection: {
-                      id: col.id,
-                      title: col.title,
-                      description: col.description
-                    }
-                  })}
-                class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-fg group-hover:flex motion-reduce:transition-none"
-              >
-                <LucidePencil class="size-3.5" />
-              </button>
+                <button
+                  type="button"
+                  title="Edit / Hapus Koleksi"
+                  aria-label={`Kelola koleksi ${col.title}`}
+                  onclick={() =>
+                    uiStore.openCollectionModal({
+                      mode: 'edit',
+                      collection: {
+                        id: col.id,
+                        title: col.title,
+                        description: col.description
+                      }
+                    })}
+                  class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-fg group-hover:flex motion-reduce:transition-none"
+                >
+                  <LucidePencil class="size-3.5" />
+                </button>
+              {/if}
 
               <a
                 href={col.href}

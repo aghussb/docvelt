@@ -1,0 +1,31 @@
+---
+title: "Optimasi Jaringan 3G/4G"
+description: "Panduan ringkas mengenai Optimasi Jaringan 3G/4G dalam domain Mobile & Cross-Platform."
+order: 16
+tags:
+  - dandelion
+  - mobile
+  - klaster-18
+---
+
+# Optimasi Jaringan 3G/4G
+
+**Optimasi Jaringan 3G/4G** merupakan salah satu komponen penting dalam **Mobile & Cross-Platform**. Pengalaman web responsif mobile-first, safe-area inset, gesture sentuh, PWA, dan navigasi bottom bar.
+
+## Ringkasan Konsep
+
+Dalam praktik rekayasa perangkat lunak, penerapan **Optimasi Jaringan 3G/4G** yang tepat membantu tim menjaga keandalan sistem, mempermudah pemeliharaan jangka panjang, dan memastikan perubahan dapat diverifikasi dengan cepat. Topik ini sangat erat kaitannya dengan **Web App Manifest & Icon** dan menjadi fondasi sebelum melangkah ke **Lazy Load Gambar Mobile**.
+
+## Checklist Praktik Terbaik
+
+- [x] Pahami tujuan utama **Optimasi Jaringan 3G/4G** sebelum menerapkannya pada fitur produksi.
+- [ ] Terapkan standar yang selaras dengan prinsip **Mobile & Cross-Platform**.
+- [ ] Dokumentasikan keputusan penting atau batasan teknis yang ditemukan tim.
+
+> [!TIP]
+> Jaga navigasi utama tetap mudah dijangkau ibu jari.
+
+## Koneksi Terkait
+
+- Induk klaster: [[dandelion/klaster-18/index|Mobile & Cross-Platform]]
+- Tetangga: [Lazy Load Gambar Mobile](./node-16.md)

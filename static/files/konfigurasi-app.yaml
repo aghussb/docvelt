@@ -1,0 +1,5 @@
+name: docvelt
+port: 5173
+storage:
+  content: ./content
+  files: ./static/files

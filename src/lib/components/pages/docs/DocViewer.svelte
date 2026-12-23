@@ -118,7 +118,9 @@
     toast.success(`Berhasil mengunduh ${link.download}`)
   }
 
-  const rawHighlightParam = $derived((page.url.searchParams.get('highlight') ?? '').trim())
+  const rawHighlightParam = $derived(
+    typeof window !== 'undefined' ? (page.url.searchParams.get('highlight') ?? '').trim() : ''
+  )
   const highlightQuery = $derived(
     rawHighlightParam && rawHighlightParam !== dismissedForQuery ? rawHighlightParam : ''
   )

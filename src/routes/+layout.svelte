@@ -85,17 +85,19 @@
 </div>
 
 <SearchModal />
-<CreateDocModal />
-<DeleteDocModal />
+{#if !data.readOnly}
+  <CreateDocModal />
+  <DeleteDocModal />
+  <CollectionModal />
+  <MoveDocModal />
+{/if}
 <MediaLightbox />
 <DbmlCanvasModal />
 <ExcalidrawModal />
-<CollectionModal />
 <TableModal />
 <FilePreviewModal />
 <PresentationModal />
 <ShortcutsModal />
 <TreeExplorerModal />
-<MoveDocModal />
 
 <Toaster position={isMobile ? 'top-center' : 'bottom-right'} richColors theme={themeStore.mode} />
