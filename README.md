@@ -2,9 +2,9 @@
   <img src="static/icons/docvelt-banner.jpg" alt="Banner .docvelt" width="100%" />
 </p>
 
-<p align="center">
+<!-- <p align="center">
   <img src="static/icons/favicon.svg" alt="Logo .dv" width="44" height="44" />
-</p>
+</p> -->
 
 <h1 align="center"><span style="color:#ff3e00">.</span>docvelt</h1>
 
