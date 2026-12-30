@@ -30,7 +30,6 @@
   import { cn } from '$lib/utils/cn'
   import { fuzzyFilter } from '$lib/utils/fuzzy'
 
-  const readOnly = $derived(Boolean(page.data.readOnly))
   const collections = $derived((page.data.collections ?? []) as DocCollection[])
   const totalPages = $derived(collections.reduce((sum, c) => sum + c.pageCount, 0))
 
@@ -77,8 +76,24 @@
   let rippleSeq = 0
   let docsBtnPressed = $state(false)
   let miniHeaderEl = $state<HTMLElement | null>(null)
+  let miniGraphBtnEl = $state<HTMLElement | null>(null)
   let miniThemeBtnEl = $state<HTMLElement | null>(null)
   let miniHeaderVisible = $state(false)
+  let miniGraphActive = $state(false)
+  let graphPreview = $state<{
+    visible: boolean
+    open: boolean
+    x: number
+    y: number
+    runId: number
+  }>({
+    visible: false,
+    open: false,
+    x: 0,
+    y: 0,
+    runId: 0
+  })
+  let graphPreviewSeq = 0
 
   // Large circular opposite-theme reveal lens right over the Hero area
   // (Uses backdrop-filter invert+hue-rotate so real hero text & dot-grid invert smoothly without changing global theme)
@@ -366,10 +381,39 @@
       await sleep(200)
     }
 
-    // --- Scenario 3: Local mini-header pill inside the Hero area + large circular theme lens
+    // --- Scenario 3: Local mini-header pill -> Graph (brain) mini diagram -> large circular theme lens
     const previewThemeCircle = async () => {
       miniHeaderVisible = true
-      await sleep(320)
+      await sleep(340)
+
+      // 3a. Move to Graph (brain) icon, click, and pop open an animated mini Knowledge Graph diagram
+      if (miniGraphBtnEl) {
+        const gp = pointOf(miniGraphBtnEl, 0.5, 0.5)
+        const gr = miniGraphBtnEl.getBoundingClientRect()
+        await enter(gp)
+        await moveCursor(gp.x, gp.y, 700, -1)
+        await click(150)
+        miniGraphActive = true
+
+        graphPreview = {
+          visible: true,
+          open: false,
+          x: gr.left + gr.width / 2,
+          y: gr.top,
+          runId: ++graphPreviewSeq
+        }
+        await sleep(40)
+        graphPreview = { ...graphPreview, open: true }
+        await sleep(2200)
+
+        graphPreview = { ...graphPreview, open: false }
+        miniGraphActive = false
+        await sleep(320)
+        graphPreview = { ...graphPreview, visible: false }
+        await sleep(140)
+      }
+
+      // 3b. Glide next door to Theme icon, click, and expand the large circular opposite-theme lens
       if (!miniThemeBtnEl) return
       const btn = miniThemeBtnEl
       const p = pointOf(btn, 0.5, 0.5)
@@ -385,7 +429,7 @@
       }
 
       await enter(p)
-      await moveCursor(p.x, p.y, 760, -1)
+      await moveCursor(p.x, p.y, 520, -1)
       await click(150)
 
       // Expand a LARGE circular opposite-theme lens affecting "Dokumentasi lokal..." & surroundings
@@ -419,6 +463,8 @@
         typingTarget = null
         docsBtnPressed = false
         miniHeaderVisible = false
+        miniGraphActive = false
+        graphPreview = { ...graphPreview, open: false, visible: false }
         themeSpotlight = { ...themeSpotlight, open: false, visible: false }
         cursorState = { ...cursorState, visible: false, clicking: false }
         cardFx = CAPABILITIES.map(() => ({ x: 0, y: 0, lifted: false }))
@@ -660,48 +706,58 @@
               <LucideArrowRight class="hidden size-4 shrink-0 sm:inline" />
             </a>
 
-            {#if !readOnly}
+            <div class="relative inline-flex">
               <UIButton
                 variant="outline"
                 size="md"
-                class="h-10 justify-center rounded-xl px-3.5 text-xs sm:px-4 sm:text-sm"
+                class="h-10 w-full justify-center rounded-xl px-3.5 text-xs sm:w-auto sm:px-4 sm:text-sm"
                 onclick={() => uiStore.openCreateModal()}
               >
                 <LucidePlus class="size-4 shrink-0" />
                 <span class="truncate">Halaman Baru</span>
               </UIButton>
-            {/if}
 
-            <!-- Representative mini-header pill slightly raised above Halaman Baru (no Ctrl+K kbd) -->
-            <div
-              bind:this={miniHeaderEl}
-              aria-hidden="true"
-              class={cn(
-                'hidden h-10 -translate-y-7 items-center gap-1 rounded-xl border border-border-strong bg-bg-elevated/95 px-2 shadow-md backdrop-blur-md transition-all duration-300 lg:inline-flex',
-                miniHeaderVisible
-                  ? 'opacity-100'
-                  : 'pointer-events-none translate-y-[-22px] opacity-0'
-              )}
-            >
-              <span class="inline-flex size-7 items-center justify-center rounded-md text-fg-muted">
-                <LucideKeyboard class="size-4" />
-              </span>
-              <span class="inline-flex size-7 items-center justify-center rounded-md text-pink-500">
-                <LucideBrain class="size-4" />
-              </span>
-              <span
-                bind:this={miniThemeBtnEl}
+              <!-- Representative circular lens cutout of the real Header right-side actions (absolute so it adds 0px layout height) -->
+              <div
+                bind:this={miniHeaderEl}
+                aria-hidden="true"
                 class={cn(
-                  'inline-flex size-7 items-center justify-center rounded-md transition-colors',
-                  themeStore.mode === 'dark' ? 'text-amber-400' : 'text-fg-muted'
+                  'absolute top-1/2 left-full z-20 ml-6 hidden size-[148px] shrink-0 -translate-y-3/4 flex-col overflow-hidden rounded-full border border-border-strong/70 bg-bg/90 shadow-lg ring-1 ring-white/5 backdrop-blur-md transition-all duration-300 lg:inline-flex',
+                  miniHeaderVisible
+                    ? 'scale-100 opacity-100'
+                    : 'pointer-events-none scale-90 opacity-0'
                 )}
+                style="background-image: radial-gradient(color-mix(in srgb, var(--color-fg-subtle) 35%, transparent) 1px, transparent 1px); background-size: 16px 16px;"
               >
-                {#if themeStore.mode === 'dark'}
-                  <LucideSun class="size-4" />
-                {:else}
-                  <LucideMoon class="size-4" />
-                {/if}
-              </span>
+                <div
+                  class="flex h-[82px] w-full items-end justify-center gap-1.5 border-b border-border bg-bg/92 pb-2.5"
+                >
+                  <!-- <span
+                    class="inline-flex size-9 items-center justify-center rounded-lg text-fg-muted"
+                  >
+                    <LucideKeyboard class="size-[18px]" />
+                  </span> -->
+                  <span
+                    bind:this={miniGraphBtnEl}
+                    class={cn(
+                      'inline-flex size-9 items-center justify-center rounded-lg text-pink-500 transition-colors duration-200',
+                      miniGraphActive && 'bg-pink-500/15 ring-1 ring-pink-500/35'
+                    )}
+                  >
+                    <LucideBrain class="size-[18px]" />
+                  </span>
+                  <span
+                    bind:this={miniThemeBtnEl}
+                    class="inline-flex size-9 items-center justify-center rounded-lg text-fg-muted transition-colors"
+                  >
+                    {#if themeStore.mode === 'dark'}
+                      <LucideSun class="size-[18px] text-amber-400" />
+                    {:else}
+                      <LucideMoon class="size-[18px]" />
+                    {/if}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -805,6 +861,194 @@
     </div>
   </UIContainer>
 
+  <!-- Desktop: floating animated mini Knowledge Graph diagram popped from the Brain icon -->
+  {#if graphPreview.visible}
+    {#key graphPreview.runId}
+      <div
+        aria-hidden="true"
+        class={cn(
+          'pointer-events-none fixed z-[76] hidden w-64 -translate-x-1/2 -translate-y-full flex-col gap-2 rounded-2xl border border-pink-500/30 bg-bg-elevated/95 p-3 shadow-2xl backdrop-blur-md transition-all duration-300 ease-out lg:flex',
+          graphPreview.open ? 'scale-100 opacity-100' : 'translate-y-[-92%] scale-90 opacity-0'
+        )}
+        style={`left: ${graphPreview.x}px; top: ${Math.max(185, graphPreview.y - 12)}px;`}
+      >
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-fg">
+            <LucideBrain class="size-3.5 text-pink-500" />
+            <span>Graph View</span>
+          </div>
+          <span
+            class="rounded-full bg-pink-500/12 px-1.5 py-0.5 font-mono text-[9px] font-medium text-pink-500"
+          >
+            Live Diagram
+          </span>
+        </div>
+
+        <svg
+          viewBox="0 0 220 120"
+          class="h-28 w-full rounded-xl border border-border/70 bg-bg/75"
+          fill="none"
+        >
+          <!-- Animated connecting edges -->
+          <g stroke-linecap="round">
+            <line
+              x1="110"
+              y1="60"
+              x2="46"
+              y2="32"
+              stroke="#ec4899"
+              stroke-opacity="0.7"
+              stroke-width="1.5"
+              class="home-graph-edge"
+              style="animation-delay: 120ms"
+            />
+            <line
+              x1="110"
+              y1="60"
+              x2="176"
+              y2="28"
+              stroke="#ff3e00"
+              stroke-opacity="0.75"
+              stroke-width="1.5"
+              class="home-graph-edge"
+              style="animation-delay: 240ms"
+            />
+            <line
+              x1="110"
+              y1="60"
+              x2="180"
+              y2="88"
+              stroke="#38bdf8"
+              stroke-opacity="0.7"
+              stroke-width="1.5"
+              class="home-graph-edge"
+              style="animation-delay: 360ms"
+            />
+            <line
+              x1="110"
+              y1="60"
+              x2="48"
+              y2="92"
+              stroke="#f59e0b"
+              stroke-opacity="0.7"
+              stroke-width="1.5"
+              class="home-graph-edge"
+              style="animation-delay: 480ms"
+            />
+            <line
+              x1="46"
+              y1="32"
+              x2="176"
+              y2="28"
+              stroke="#a855f7"
+              stroke-opacity="0.45"
+              stroke-width="1.1"
+              class="home-graph-edge"
+              style="animation-delay: 640ms"
+            />
+            <line
+              x1="176"
+              y1="28"
+              x2="180"
+              y2="88"
+              stroke="#38bdf8"
+              stroke-opacity="0.45"
+              stroke-width="1.1"
+              class="home-graph-edge"
+              style="animation-delay: 760ms"
+            />
+            <line
+              x1="48"
+              y1="92"
+              x2="110"
+              y2="104"
+              stroke="#f59e0b"
+              stroke-opacity="0.5"
+              stroke-width="1.1"
+              class="home-graph-edge"
+              style="animation-delay: 860ms"
+            />
+            <line
+              x1="110"
+              y1="60"
+              x2="110"
+              y2="104"
+              stroke="#ec4899"
+              stroke-opacity="0.45"
+              stroke-width="1.1"
+              class="home-graph-edge"
+              style="animation-delay: 920ms"
+            />
+          </g>
+
+          <!-- Animated nodes popping in one-by-one -->
+          <circle
+            cx="110"
+            cy="60"
+            r="9"
+            fill="#ff3e00"
+            class="home-graph-node"
+            style="animation-delay: 40ms"
+          />
+          <circle
+            cx="110"
+            cy="60"
+            r="14"
+            stroke="#ff3e00"
+            stroke-opacity="0.35"
+            stroke-width="1.5"
+            class="home-graph-pulse"
+          />
+          <circle
+            cx="46"
+            cy="32"
+            r="6"
+            fill="#ec4899"
+            class="home-graph-node"
+            style="animation-delay: 200ms"
+          />
+          <circle
+            cx="176"
+            cy="28"
+            r="6.5"
+            fill="#a855f7"
+            class="home-graph-node"
+            style="animation-delay: 320ms"
+          />
+          <circle
+            cx="180"
+            cy="88"
+            r="6"
+            fill="#38bdf8"
+            class="home-graph-node"
+            style="animation-delay: 440ms"
+          />
+          <circle
+            cx="48"
+            cy="92"
+            r="5.5"
+            fill="#f59e0b"
+            class="home-graph-node"
+            style="animation-delay: 560ms"
+          />
+          <circle
+            cx="110"
+            cy="104"
+            r="4.5"
+            fill="#ec4899"
+            class="home-graph-node"
+            style="animation-delay: 720ms"
+          />
+        </svg>
+
+        <div class="flex items-center justify-between text-[10px] text-fg-subtle">
+          <span>6 catatan terhubung</span>
+          <span class="font-mono text-pink-500">[[wikilinks]]</span>
+        </div>
+      </div>
+    {/key}
+  {/if}
+
   <!-- Desktop: HUGE circular opposite-theme reveal lens affecting real hero elements underneath -->
   {#if themeSpotlight.visible}
     <div
@@ -888,7 +1132,7 @@
   >
     <div class="flex shrink-0 items-center gap-2">
       <h2 class="text-sm font-semibold whitespace-nowrap text-fg">
-        Koleksi<span class="hidden sm:inline"> Dokumen</span>
+        Koleksi<span class="hidden sm:ml-1 sm:inline">Dokumen</span>
       </h2>
       <span
         class="hidden rounded-full border border-border bg-bg-muted px-2 py-0.5 text-[11px] font-medium text-fg-muted sm:inline"
@@ -919,19 +1163,17 @@
         {/if}
       </div>
 
-      {#if !readOnly}
-        <UIButton
-          variant="ghost"
-          size="sm"
-          ariaLabel="Tambah koleksi baru"
-          title="Tambah koleksi baru"
-          class="h-8 w-8 shrink-0 px-0 sm:w-auto sm:px-2.5"
-          onclick={() => uiStore.openCollectionModal({ mode: 'create' })}
-        >
-          <LucidePlus class="size-3.5" />
-          <span class="hidden sm:inline">Koleksi</span>
-        </UIButton>
-      {/if}
+      <UIButton
+        variant="ghost"
+        size="sm"
+        ariaLabel="Tambah koleksi baru"
+        title="Tambah koleksi baru"
+        class="h-8 w-8 shrink-0 px-0 sm:w-auto sm:px-2.5"
+        onclick={() => uiStore.openCollectionModal({ mode: 'create' })}
+      >
+        <LucidePlus class="size-3.5" />
+        <span class="hidden sm:inline">Koleksi</span>
+      </UIButton>
 
       {#if sheet}
         <button
@@ -970,9 +1212,32 @@
           >
             <a href={col.href} class="flex min-w-0 flex-1 items-start gap-3.5">
               <div
-                class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-strong"
+                class={cn(
+                  'flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors',
+                  !col.color && 'bg-accent-soft text-accent-strong'
+                )}
+                style={col.color
+                  ? `background-color: color-mix(in srgb, ${col.color} 15%, transparent); color: ${col.color};`
+                  : undefined}
               >
-                <LucideFolder class="size-5" />
+                {#if col.icon?.startsWith('lucide:')}
+                  <span
+                    class="size-5 bg-current"
+                    style={`-webkit-mask-image:url('/api/icons/lucide/${col.icon.slice(7)}');mask-image:url('/api/icons/lucide/${col.icon.slice(7)}');-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain;`}
+                    aria-hidden="true"
+                  ></span>
+                {:else if col.icon?.startsWith('devicon:')}
+                  <img
+                    src={`/api/icons/devicon/${col.icon.slice(8)}`}
+                    alt=""
+                    width="20"
+                    height="20"
+                    loading="lazy"
+                    class="size-5 object-contain"
+                  />
+                {:else}
+                  <LucideFolder class="size-5" />
+                {/if}
               </div>
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -982,7 +1247,13 @@
                     {col.title}
                   </h3>
                   <span
-                    class="shrink-0 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] font-medium text-fg-subtle"
+                    class={cn(
+                      'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium',
+                      !col.color && 'border-border bg-bg text-fg-subtle'
+                    )}
+                    style={col.color
+                      ? `border-color: color-mix(in srgb, ${col.color} 35%, transparent); background-color: color-mix(in srgb, ${col.color} 12%, transparent); color: ${col.color};`
+                      : undefined}
                   >
                     {col.pageCount} hal
                   </span>
@@ -997,35 +1268,36 @@
             </a>
 
             <div class="flex shrink-0 items-center gap-1">
-              {#if !readOnly}
-                <a
-                  href={`/api/collections/${encodeURIComponent(col.id)}/export`}
-                  download={`${col.id}.zip`}
-                  title={`Ekspor ${col.title} (.zip)`}
-                  aria-label={`Ekspor koleksi ${col.title} ke ZIP`}
-                  class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-accent-strong group-hover:flex motion-reduce:transition-none"
-                >
-                  <LucideDownload class="size-3.5" />
-                </a>
+              <a
+                href={`/api/collections/${encodeURIComponent(col.id)}/export`}
+                download={`${col.id}.zip`}
+                title={`Ekspor ${col.title} (.zip)`}
+                aria-label={`Ekspor koleksi ${col.title} ke ZIP`}
+                class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-accent-strong group-hover:flex motion-reduce:transition-none"
+              >
+                <LucideDownload class="size-3.5" />
+              </a>
 
-                <button
-                  type="button"
-                  title="Edit / Hapus Koleksi"
-                  aria-label={`Kelola koleksi ${col.title}`}
-                  onclick={() =>
-                    uiStore.openCollectionModal({
-                      mode: 'edit',
-                      collection: {
-                        id: col.id,
-                        title: col.title,
-                        description: col.description
-                      }
-                    })}
-                  class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-fg group-hover:flex motion-reduce:transition-none"
-                >
-                  <LucidePencil class="size-3.5" />
-                </button>
-              {/if}
+              <button
+                type="button"
+                title="Edit / Hapus Koleksi"
+                aria-label={`Kelola koleksi ${col.title}`}
+                onclick={() =>
+                  uiStore.openCollectionModal({
+                    mode: 'edit',
+                    collection: {
+                      id: col.id,
+                      title: col.title,
+                      description: col.description,
+                      icon: col.icon,
+                      color: col.color,
+                      pageCount: col.pageCount
+                    }
+                  })}
+                class="hidden size-7 cursor-pointer items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-bg hover:text-fg group-hover:flex motion-reduce:transition-none"
+              >
+                <LucidePencil class="size-3.5" />
+              </button>
 
               <a
                 href={col.href}
@@ -1050,6 +1322,58 @@
     }
     100% {
       transform: translate(-50%, -50%) scale(1.9);
+      opacity: 0;
+    }
+  }
+
+  .home-graph-edge {
+    stroke-dasharray: 180;
+    stroke-dashoffset: 180;
+    animation: home-graph-draw 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .home-graph-node {
+    transform-box: fill-box;
+    transform-origin: center;
+    opacity: 0;
+    transform: scale(0.2);
+    animation: home-graph-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .home-graph-pulse {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: home-graph-ring 1.6s ease-out infinite;
+  }
+
+  @keyframes home-graph-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes home-graph-pop {
+    0% {
+      opacity: 0;
+      transform: scale(0.2);
+    }
+    70% {
+      opacity: 1;
+      transform: scale(1.15);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes home-graph-ring {
+    0% {
+      transform: scale(0.9);
+      opacity: 0.65;
+    }
+    100% {
+      transform: scale(1.6);
       opacity: 0;
     }
   }

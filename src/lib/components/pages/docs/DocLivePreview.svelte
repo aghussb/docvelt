@@ -20,12 +20,14 @@
     draft,
     currentFilePath,
     onChange,
-    onSave
+    onSave,
+    onOpenMeta
   }: {
     draft: string
     currentFilePath?: string
     onChange: (nextDraft: string) => void
     onSave: () => void
+    onOpenMeta?: () => void
   } = $props()
 
   let frontmatter = $state('')
@@ -166,7 +168,12 @@
   }
 
   function handleBlockKeydown(event: KeyboardEvent) {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 's'
+    ) {
       event.preventDefault()
       onSave()
     } else if (event.key === 'Escape') {
@@ -272,7 +279,7 @@
   }
 
   function renderBlockHtml(content: string): string {
-    return renderMarkdown(content, { currentFilePath }).html
+    return renderMarkdown(content, { currentFilePath, allowBlobUrls: true }).html
   }
 </script>
 
@@ -295,10 +302,14 @@
           <button
             type="button"
             onclick={() => {
+              if (onOpenMeta) {
+                onOpenMeta()
+                return
+              }
               editingId = null
               editingFrontmatter = true
             }}
-            class="w-full cursor-text rounded-lg border border-dashed border-border bg-bg-muted/40 px-3.5 py-2 text-left transition-colors hover:border-border-strong hover:bg-bg-muted/70 motion-reduce:transition-none"
+            class="w-full cursor-pointer rounded-lg border border-dashed border-border bg-bg-muted/40 px-3.5 py-2 text-left transition-colors hover:border-accent-strong/60 hover:bg-bg-muted/70 motion-reduce:transition-none"
           >
             <span class="block text-[10px] font-semibold tracking-wider text-fg-subtle uppercase">
               Frontmatter (klik untuk edit)

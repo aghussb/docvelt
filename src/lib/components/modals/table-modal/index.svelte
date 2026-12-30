@@ -127,7 +127,7 @@
 {#if payload}
   <div
     transition:fade={{ duration: 150 }}
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-2.5 backdrop-blur-xs sm:p-4"
   >
     <div
       bind:this={panelRef}
@@ -135,10 +135,12 @@
       role="dialog"
       aria-modal="true"
       aria-label={isEditMode ? 'Edit Tabel Markdown' : 'Pembuat Tabel Markdown'}
-      class="flex h-[78vh] max-h-[88vh] min-h-[560px] w-full max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated shadow-2xl xl:max-w-[88rem]"
+      class="flex h-[92dvh] max-h-[92dvh] min-h-0 w-full flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated shadow-2xl sm:h-[78vh] sm:max-h-[88vh] sm:min-h-[560px] sm:max-w-[94vw] xl:max-w-[88rem]"
     >
       <!-- Header -->
-      <div class="flex shrink-0 items-center justify-between border-b border-border px-5 py-3.5">
+      <div
+        class="flex shrink-0 items-center justify-between border-b border-border px-3.5 py-2.5 sm:px-5 sm:py-3.5"
+      >
         <div class="flex items-center gap-2.5">
           <div
             class="flex size-8 items-center justify-center rounded-lg bg-accent-soft text-accent-strong"
@@ -167,7 +169,7 @@
 
       <!-- Controls -->
       <div
-        class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-bg-muted/40 px-5 py-2.5 text-xs"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border bg-bg-muted/40 px-3.5 py-2 text-xs sm:gap-3 sm:px-5 sm:py-2.5"
       >
         <div class="flex flex-wrap items-center gap-4">
           <label class="flex items-center gap-2 font-medium text-fg">
@@ -222,7 +224,9 @@
       </div>
 
       <!-- Fixed-height 2-column Split Body (Left: Editable Grid, Right: Preview) -->
-      <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-2">
+      <div
+        class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,0.85fr)] overflow-hidden lg:grid-cols-2 lg:grid-rows-none"
+      >
         <!-- Left Pane: Editable Table Grid -->
         <div class="flex min-h-0 min-w-0 flex-col border-b border-border lg:border-r lg:border-b-0">
           <div class="shrink-0 border-b border-border/70 bg-bg-muted/25 px-4 py-1.5">

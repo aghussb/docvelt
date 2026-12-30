@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { page } from '$app/state'
   import { onClickOutside } from 'runed'
   import { fade, scale } from 'svelte/transition'
   import LucideKeyboard from '$lib/components/icons/lucide/LucideKeyboard.svelte'
@@ -17,9 +16,7 @@
     }
   )
 
-  const readOnly = $derived(Boolean(page.data.readOnly))
-
-  const allGroups = [
+  const groups = [
     {
       title: 'Navigasi & Global',
       items: [
@@ -48,9 +45,6 @@
       ]
     }
   ]
-  const groups = $derived(
-    readOnly ? allGroups.filter((g) => !g.title.startsWith('Editor')) : allGroups
-  )
 </script>
 
 {#if uiStore.shortcutsOpen}

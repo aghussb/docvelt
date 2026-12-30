@@ -8,6 +8,9 @@
   import { cn } from '$lib/utils/cn'
 
   const tree = $derived((page.data.collectionTree ?? page.data.tree ?? []) as DocNode[])
+  const isSidebarCollapsed = $derived(
+    uiStore.sidebarInitialized ? uiStore.sidebarCollapsed : Boolean(page.data.sidebarCollapsed)
+  )
 
   // =========================================================================
   // PILIHAN MODE SIDEBAR DESKTOP (Cukup comment / uncomment salah satu baris)
@@ -168,10 +171,10 @@
 
 <!-- Desktop Sidebar (toggle between 3-level Window & Full Tree w/ horizontal drag-scroll) -->
 <aside
-  aria-hidden={uiStore.sidebarCollapsed}
+  aria-hidden={isSidebarCollapsed}
   class={cn(
     'hidden h-full shrink-0 overflow-hidden border-r border-border transition-[width,opacity,border-color] duration-300 ease-in-out motion-reduce:transition-none lg:block',
-    uiStore.sidebarCollapsed ? 'pointer-events-none w-0 border-r-0 opacity-0' : 'w-64 opacity-100'
+    isSidebarCollapsed ? 'pointer-events-none w-0 border-r-0 opacity-0' : 'w-64 opacity-100'
   )}
 >
   <div class="flex h-full w-64 flex-col">

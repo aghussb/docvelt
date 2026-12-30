@@ -16,6 +16,7 @@
   import LucideFileText from '$lib/components/icons/lucide/LucideFileText.svelte'
   import LucideFolder from '$lib/components/icons/lucide/LucideFolder.svelte'
   import LucideInfo from '$lib/components/icons/lucide/LucideInfo.svelte'
+  import LucideLoaderCircle from '$lib/components/icons/lucide/LucideLoaderCircle.svelte'
   import LucideMenu from '$lib/components/icons/lucide/LucideMenu.svelte'
   import LucidePencil from '$lib/components/icons/lucide/LucidePencil.svelte'
   import LucidePlus from '$lib/components/icons/lucide/LucidePlus.svelte'
@@ -39,11 +40,11 @@
   let activeHeadingId = $state('')
   let scrollDirection = $state<'down' | 'up'>('down')
   let copiedMd = $state(false)
+  let exportingDocx = $state(false)
   let expandedFolders = $state<Record<string, boolean>>({})
   let comboOpen = $state(false)
   let comboQuery = $state('')
 
-  const readOnly = $derived(Boolean(page.data.readOnly))
   const collections = $derived((page.data.collections ?? []) as DocCollection[])
   const activeCollectionId = $derived((page.data.activeCollection ?? '') as string)
   const activeCollection = $derived(
@@ -225,6 +226,36 @@
     })
   }
 
+  async function exportDocx() {
+    if (exportingDocx) return
+    exportingDocx = true
+    try {
+      const res = await fetch(`/api/docs/export-docx?slug=${encodeURIComponent(doc.slug)}`)
+      if (!res.ok) {
+        const msg = await res.text()
+        throw new Error(msg || 'Gagal mengekspor ke DOCX')
+      }
+      const blob = await res.blob()
+      const disposition = res.headers.get('content-disposition') ?? ''
+      const match = disposition.match(/filename="([^"]+)"/)
+      const filename = match?.[1] ?? `${doc.slug.split('/').pop() || 'dokumen'}.docx`
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      toast.success(`Berhasil mengekspor ${filename}`)
+      closeSheet()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengekspor dokumen ke DOCX')
+    } finally {
+      exportingDocx = false
+    }
+  }
+
   async function copyMarkdown() {
     try {
       await navigator.clipboard.writeText(doc.raw)
@@ -325,17 +356,15 @@
       {/key}
     </button>
 
-    {#if !readOnly}
-      <!-- Right: Quick Edit Button (pencil) next to Vertical Ellipsis (⋮) -->
-      <a
-        href="/edit/{doc.slug}"
-        aria-label="Edit halaman"
-        title="Edit halaman"
-        class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted hover:text-accent-strong motion-reduce:transition-none"
-      >
-        <LucidePencil class="size-4" />
-      </a>
-    {/if}
+    <!-- Right: Quick Edit Button (pencil) next to Vertical Ellipsis (⋮) -->
+    <a
+      href="/edit/{doc.slug}"
+      aria-label="Edit halaman"
+      title="Edit halaman"
+      class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted hover:text-accent-strong motion-reduce:transition-none"
+    >
+      <LucidePencil class="size-4" />
+    </a>
 
     <!-- Right: Vertical Ellipsis (⋮) -> Slides this bar UP to reveal actions below -->
     <button
@@ -414,7 +443,31 @@
               class="flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-bg px-2.5 text-left text-xs font-medium text-fg transition-colors hover:border-border-strong motion-reduce:transition-none"
             >
               <span class="flex min-w-0 items-center gap-2">
-                <LucideFolder class="size-3.5 shrink-0 text-accent-strong" />
+                {#if activeCollection?.icon?.startsWith('lucide:')}
+                  <span
+                    class={cn('size-3.5 shrink-0', !activeCollection.color && 'text-accent-strong')}
+                    style={`background-color:${activeCollection.color || 'currentColor'};-webkit-mask-image:url('/api/icons/lucide/${activeCollection.icon.slice(7)}');mask-image:url('/api/icons/lucide/${activeCollection.icon.slice(7)}');-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain;`}
+                    aria-hidden="true"
+                  ></span>
+                {:else if activeCollection?.icon?.startsWith('devicon:')}
+                  <img
+                    src={`/api/icons/devicon/${activeCollection.icon.slice(8)}`}
+                    alt=""
+                    width="14"
+                    height="14"
+                    class="size-3.5 shrink-0 object-contain"
+                  />
+                {:else}
+                  <LucideFolder
+                    class={cn(
+                      'size-3.5 shrink-0',
+                      !activeCollection?.color && 'text-accent-strong'
+                    )}
+                    style={activeCollection?.color
+                      ? `color: ${activeCollection.color};`
+                      : undefined}
+                  />
+                {/if}
                 <span class="truncate">
                   {activeCollection?.title ?? 'Pilih Koleksi'}
                 </span>
@@ -427,19 +480,17 @@
               />
             </button>
 
-            {#if !readOnly}
-              <button
-                type="button"
-                aria-label="Tambah halaman baru"
-                onclick={() => {
-                  closeSheet()
-                  uiStore.openCreateModal()
-                }}
-                class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none"
-              >
-                <LucidePlus class="size-4" />
-              </button>
-            {/if}
+            <button
+              type="button"
+              aria-label="Tambah halaman baru"
+              onclick={() => {
+                closeSheet()
+                uiStore.openCreateModal()
+              }}
+              class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-bg text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none"
+            >
+              <LucidePlus class="size-4" />
+            </button>
           </div>
 
           {#if comboOpen}
@@ -565,6 +616,32 @@
                 {/if}
               {:else if openSheet === 'actions'}
                 <div class="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={exportingDocx}
+                    onclick={() => void exportDocx()}
+                    class="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-border bg-bg px-2 py-3 text-[11px] font-medium text-fg-muted transition-colors hover:text-fg disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none"
+                  >
+                    {#if exportingDocx}
+                      <LucideLoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
+                    {:else}
+                      <LucideFileText class="size-4" />
+                    {/if}
+                    <span>DOCX</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onclick={() => {
+                      closeSheet()
+                      window.setTimeout(() => window.print(), 120)
+                    }}
+                    class="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-border bg-bg px-2 py-3 text-[11px] font-medium text-fg-muted transition-colors hover:text-fg motion-reduce:transition-none"
+                  >
+                    <LucideDownload class="size-4" />
+                    <span>PDF</span>
+                  </button>
+
                   <button
                     type="button"
                     onclick={toggleBookmark}

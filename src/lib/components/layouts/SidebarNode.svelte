@@ -60,10 +60,7 @@
   const isActive = $derived(
     page.url.pathname === href || (node.slug === 'index' && page.url.pathname === '/docs')
   )
-  const readOnly = $derived(Boolean(page.data.readOnly))
-  const canDelete = $derived(
-    !readOnly && node.slug !== 'index' && (!node.isDirectory || Boolean(node.hasIndex))
-  )
+  const canDelete = $derived(node.slug !== 'index' && (!node.isDirectory || Boolean(node.hasIndex)))
 
   // At level 3 (depth >= 2): ALWAYS show direct .md files; only cap deeper sub-folders into "..."
   const MAX_DEPTH_BEFORE_MODAL = 2

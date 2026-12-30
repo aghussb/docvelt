@@ -1,6 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
+  import { page } from '$app/state'
   import { fade, slide } from 'svelte/transition'
+  import LucideArrowLeft from '$lib/components/icons/lucide/LucideArrowLeft.svelte'
   import LucideBrain from '$lib/components/icons/lucide/LucideBrain.svelte'
   import LucideCheck from '$lib/components/icons/lucide/LucideCheck.svelte'
   import LucideChevronDown from '$lib/components/icons/lucide/LucideChevronDown.svelte'
@@ -12,6 +14,7 @@
   import LucideX from '$lib/components/icons/lucide/LucideX.svelte'
   import UIScrollArea from '$lib/components/ui/UIScrollArea.svelte'
   import { themeStore } from '$lib/stores/theme.svelte'
+  import { uiStore } from '$lib/stores/ui.svelte'
   import type { DocGraphData, DocGraphTreeNode } from '$lib/types/docs'
   import { cn } from '$lib/utils/cn'
   import { fuzzyFilter } from '$lib/utils/fuzzy'
@@ -34,6 +37,19 @@
     selectedCollection === 'all'
       ? 'Semua Koleksi'
       : (graph.categories.find((c) => c.id === selectedCollection)?.name ?? 'Koleksi')
+  )
+
+  const fromParam = $derived.by(() => {
+    const raw = page.url.searchParams.get('from') ?? ''
+    return raw.startsWith('/docs/') ? raw : null
+  })
+  const backHref = $derived(fromParam ?? uiStore.lastDocPath)
+  const backLabel = $derived(
+    fromParam && fromParam !== uiStore.lastDocPath
+      ? 'Kembali'
+      : uiStore.lastDocTitle
+        ? `Kembali`
+        : 'Kembali'
   )
 
   const filteredCategories = $derived(
@@ -947,6 +963,20 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
+      {#if backHref}
+        <a
+          href={backHref}
+          title={uiStore.lastDocTitle ? `Kembali ke ${uiStore.lastDocTitle}` : 'Kembali ke dokumen'}
+          aria-label={uiStore.lastDocTitle
+            ? `Kembali ke ${uiStore.lastDocTitle}`
+            : 'Kembali ke dokumen'}
+          class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:bg-bg-muted hover:text-fg motion-reduce:transition-none"
+        >
+          <LucideArrowLeft class="size-3.5 shrink-0" />
+          <span>{backLabel}</span>
+        </a>
+      {/if}
+
       <!-- Mode Toggle (desktop: Graph, Mind Map) -->
       <div
         role="group"

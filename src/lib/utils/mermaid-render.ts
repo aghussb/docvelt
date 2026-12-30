@@ -114,8 +114,10 @@ function getMermaidConfig(isDark: boolean) {
  */
 export async function renderMermaidDiagrams(
   container: HTMLElement,
-  requestedIsDark: boolean
+  requestedIsDark: boolean,
+  options?: { skipSkeleton?: boolean }
 ): Promise<void> {
+  const skipSkeleton = options?.skipSkeleton === true
   const isDark =
     typeof document !== 'undefined'
       ? document.documentElement.classList.contains('dark')
@@ -152,9 +154,11 @@ export async function renderMermaidDiagrams(
       }
       hasUncached = true
       slot.classList.remove('is-error', 'is-rendered')
-      slot.classList.add('is-loading')
-      slot.innerHTML =
-        '<div class="doc-diagram-skeleton" aria-hidden="true"><span>Menyiapkan diagram DBML…</span></div>'
+      if (!skipSkeleton) {
+        slot.classList.add('is-loading')
+        slot.innerHTML =
+          '<div class="doc-diagram-skeleton" aria-hidden="true"><span>Menyiapkan diagram DBML…</span></div>'
+      }
       continue
     }
 
@@ -169,9 +173,11 @@ export async function renderMermaidDiagrams(
     } else if (slot.dataset.mermaidTheme !== themeTag || !slot.classList.contains('is-rendered')) {
       hasUncached = true
       slot.classList.remove('is-error', 'is-rendered')
-      slot.classList.add('is-loading')
-      slot.innerHTML =
-        '<div class="doc-diagram-skeleton" aria-hidden="true"><span>Memuat diagram…</span></div>'
+      if (!skipSkeleton) {
+        slot.classList.add('is-loading')
+        slot.innerHTML =
+          '<div class="doc-diagram-skeleton" aria-hidden="true"><span>Memuat diagram…</span></div>'
+      }
     }
   }
 

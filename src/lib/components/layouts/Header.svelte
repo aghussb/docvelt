@@ -11,9 +11,10 @@
   import LucideMaximize2 from '$lib/components/icons/lucide/LucideMaximize2.svelte'
   import LucideMoon from '$lib/components/icons/lucide/LucideMoon.svelte'
   import LucidePanelLeft from '$lib/components/icons/lucide/LucidePanelLeft.svelte'
-  import LucidePencil from '$lib/components/icons/lucide/LucidePencil.svelte'
   import LucidePlus from '$lib/components/icons/lucide/LucidePlus.svelte'
+  import LucidePresentation from '$lib/components/icons/lucide/LucidePresentation.svelte'
   import LucideSearch from '$lib/components/icons/lucide/LucideSearch.svelte'
+  import LucideSquareCheck from '$lib/components/icons/lucide/LucideSquareCheck.svelte'
   import LucideSun from '$lib/components/icons/lucide/LucideSun.svelte'
   import UIButton from '$lib/components/ui/UIButton.svelte'
   import UITooltip from '$lib/components/ui/UITooltip.svelte'
@@ -22,9 +23,14 @@
   import type { DocCollection, DocDocument } from '$lib/types/docs'
   import { cn } from '$lib/utils/cn'
 
-  const readOnly = $derived(Boolean(page.data.readOnly))
+  const isHomeRoute = $derived(page.url.pathname === '/')
   const isDocsRoute = $derived(page.url.pathname.startsWith('/docs'))
   const isGraphRoute = $derived(page.url.pathname.startsWith('/graph'))
+  const isTodosRoute = $derived(page.url.pathname.startsWith('/todos'))
+  const hasTodos = $derived(Boolean(page.data.hasTodos))
+  const isSidebarCollapsed = $derived(
+    uiStore.sidebarInitialized ? uiStore.sidebarCollapsed : Boolean(page.data.sidebarCollapsed)
+  )
   const currentDoc = $derived(isDocsRoute ? (page.data.doc as DocDocument | undefined) : undefined)
   const collections = $derived((page.data.collections ?? []) as DocCollection[])
   const activeCollectionId = $derived((page.data.activeCollection ?? '') as string)
@@ -75,7 +81,26 @@
             aria-expanded={switcherOpen}
             class="flex h-9 max-w-56 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 text-left transition-colors hover:border-border hover:bg-bg-muted/70 motion-reduce:transition-none"
           >
-            <LucideFolder class="size-4 shrink-0 text-accent-strong" />
+            {#if activeCollection?.icon?.startsWith('lucide:')}
+              <span
+                class={cn('size-4 shrink-0', !activeCollection.color && 'text-accent-strong')}
+                style={`background-color:${activeCollection.color || 'currentColor'};-webkit-mask-image:url('/api/icons/lucide/${activeCollection.icon.slice(7)}');mask-image:url('/api/icons/lucide/${activeCollection.icon.slice(7)}');-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain;`}
+                aria-hidden="true"
+              ></span>
+            {:else if activeCollection?.icon?.startsWith('devicon:')}
+              <img
+                src={`/api/icons/devicon/${activeCollection.icon.slice(8)}`}
+                alt=""
+                width="16"
+                height="16"
+                class="size-4 shrink-0 object-contain"
+              />
+            {:else}
+              <LucideFolder
+                class={cn('size-4 shrink-0', !activeCollection?.color && 'text-accent-strong')}
+                style={activeCollection?.color ? `color: ${activeCollection.color};` : undefined}
+              />
+            {/if}
             <span class="truncate text-xs font-semibold text-fg">
               {activeCollection?.title ?? 'Pilih Dokumen'}
             </span>
@@ -107,10 +132,32 @@
                       : 'text-fg hover:bg-bg-muted'
                   )}
                 >
-                  <div class="min-w-0">
-                    <div class="truncate text-xs font-medium">{col.title}</div>
-                    <div class="truncate font-mono text-[10px] opacity-70">
-                      content/{col.id}/ • {col.pageCount} hal
+                  <div class="flex min-w-0 items-center gap-2">
+                    {#if col.icon?.startsWith('lucide:')}
+                      <span
+                        class={cn('size-3.5 shrink-0', !col.color && 'text-accent-strong')}
+                        style={`background-color:${col.color || 'currentColor'};-webkit-mask-image:url('/api/icons/lucide/${col.icon.slice(7)}');mask-image:url('/api/icons/lucide/${col.icon.slice(7)}');-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain;`}
+                        aria-hidden="true"
+                      ></span>
+                    {:else if col.icon?.startsWith('devicon:')}
+                      <img
+                        src={`/api/icons/devicon/${col.icon.slice(8)}`}
+                        alt=""
+                        width="14"
+                        height="14"
+                        class="size-3.5 shrink-0 object-contain"
+                      />
+                    {:else}
+                      <LucideFolder
+                        class={cn('size-3.5 shrink-0', !col.color && 'text-accent-strong')}
+                        style={col.color ? `color: ${col.color};` : undefined}
+                      />
+                    {/if}
+                    <div class="min-w-0">
+                      <div class="truncate text-xs font-medium">{col.title}</div>
+                      <div class="truncate font-mono text-[10px] opacity-70">
+                        content/{col.id}/ • {col.pageCount} hal
+                      </div>
                     </div>
                   </div>
                   {#if col.id === activeCollectionId}
@@ -118,6 +165,35 @@
                   {/if}
                 </button>
               {/each}
+              {#if activeCollection}
+                <div class="mt-1 border-t border-border pt-1">
+                  <div class="grid grid-cols-3 gap-1 px-1 py-0.5 text-[10px]">
+                    <a
+                      href={`/api/collections/${encodeURIComponent(activeCollection.id)}/export-html`}
+                      onclick={() => (switcherOpen = false)}
+                      class="rounded-md px-1.5 py-1 text-center font-medium text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg"
+                    >
+                      HTML ZIP
+                    </a>
+                    <a
+                      href={`/collections/${encodeURIComponent(activeCollection.id)}/print`}
+                      onclick={() => (switcherOpen = false)}
+                      class="rounded-md px-1.5 py-1 text-center font-medium text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg"
+                    >
+                      Buku PDF
+                    </a>
+                    <a
+                      href="/llms.txt"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onclick={() => (switcherOpen = false)}
+                      class="rounded-md px-1.5 py-1 text-center font-medium text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg"
+                    >
+                      llms.txt
+                    </a>
+                  </div>
+                </div>
+              {/if}
             </div>
           {/if}
         </div>
@@ -125,63 +201,19 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
-      {#if currentDoc}
-        <div
-          role="group"
-          aria-label="Mode tampilan preview"
-          class="relative hidden h-9 items-center rounded-lg border border-border bg-bg-muted/70 p-0.5 lg:inline-flex"
-        >
-          <span
-            aria-hidden="true"
-            class={cn(
-              'pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-8 rounded-md bg-bg shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none',
-              uiStore.sidebarCollapsed ? 'translate-x-8' : 'translate-x-0'
-            )}
-          ></span>
-
-          <UITooltip text="Preview dengan sidebar kiri" position="bottom" align="center">
-            <button
-              type="button"
-              aria-label="Preview dengan sidebar kiri"
-              aria-pressed={!uiStore.sidebarCollapsed}
-              onclick={() => uiStore.setSidebarCollapsed(false)}
-              class={cn(
-                'relative z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors motion-reduce:transition-none',
-                !uiStore.sidebarCollapsed ? 'text-accent-strong' : 'text-fg-muted hover:text-fg'
-              )}
-            >
-              <LucidePanelLeft class="size-4" />
-            </button>
-          </UITooltip>
-
-          <UITooltip text="Preview lebar (sembunyikan sidebar kiri)" position="bottom" align="end">
-            <button
-              type="button"
-              aria-label="Preview tanpa sidebar kiri"
-              aria-pressed={uiStore.sidebarCollapsed}
-              onclick={() => uiStore.setSidebarCollapsed(true)}
-              class={cn(
-                'relative z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors motion-reduce:transition-none',
-                uiStore.sidebarCollapsed ? 'text-accent-strong' : 'text-fg-muted hover:text-fg'
-              )}
-            >
-              <LucideMaximize2 class="size-3.5" />
-            </button>
-          </UITooltip>
-        </div>
-
-        {#if !readOnly}
-          <a
-            href={`/edit/${currentDoc.slug}`}
-            class="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-bg px-3 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none lg:inline-flex"
+      {#if !isHomeRoute}
+        <UITooltip text="Edit struktur folder" position="bottom" align="end">
+          <button
+            type="button"
+            aria-label="Edit struktur folder"
+            onclick={() => uiStore.openTreeExplorer(currentDoc?.slug)}
+            class="hidden h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-bg px-3 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none sm:inline-flex"
           >
-            <LucidePencil class="size-3.5" />
-            <span>Edit halaman</span>
-          </a>
-        {/if}
-      {/if}
+            <LucideFolder class="size-3.5 text-fg-muted" />
+            <span>Struktur</span>
+          </button>
+        </UITooltip>
 
-      {#if !readOnly}
         <UIButton
           variant="outline"
           size="sm"
@@ -192,6 +224,72 @@
           <LucidePlus class="size-4" />
           <span>Baru</span>
         </UIButton>
+      {/if}
+
+      {#if currentDoc}
+        <div
+          role="group"
+          aria-label="Mode tampilan preview"
+          class="relative hidden h-9 items-center rounded-lg border border-border bg-bg-muted/70 p-0.5 lg:inline-flex"
+        >
+          <span
+            aria-hidden="true"
+            class={cn(
+              'pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-8 rounded-md bg-bg shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none',
+              isSidebarCollapsed ? 'translate-x-8' : 'translate-x-0'
+            )}
+          ></span>
+
+          <UITooltip text="Preview dengan sidebar kiri" position="bottom" align="center">
+            <button
+              type="button"
+              aria-label="Preview dengan sidebar kiri"
+              aria-pressed={!isSidebarCollapsed}
+              onclick={() => uiStore.setSidebarCollapsed(false)}
+              class={cn(
+                'relative z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors motion-reduce:transition-none',
+                !isSidebarCollapsed ? 'text-accent-strong' : 'text-fg-muted hover:text-fg'
+              )}
+            >
+              <LucidePanelLeft class="size-4" />
+            </button>
+          </UITooltip>
+
+          <UITooltip text="Preview lebar (sembunyikan sidebar kiri)" position="bottom" align="end">
+            <button
+              type="button"
+              aria-label="Preview tanpa sidebar kiri"
+              aria-pressed={isSidebarCollapsed}
+              onclick={() => uiStore.setSidebarCollapsed(true)}
+              class={cn(
+                'relative z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors motion-reduce:transition-none',
+                isSidebarCollapsed ? 'text-accent-strong' : 'text-fg-muted hover:text-fg'
+              )}
+            >
+              <LucideMaximize2 class="size-3.5" />
+            </button>
+          </UITooltip>
+
+          <UITooltip
+            text="Mode Presentasi (pisahkan slide dengan ---)"
+            position="bottom"
+            align="end"
+          >
+            <button
+              type="button"
+              aria-label="Buka mode presentasi"
+              onclick={() =>
+                uiStore.openPresentation({
+                  title: currentDoc.meta.title,
+                  body: currentDoc.body,
+                  filePath: currentDoc.filePath
+                })}
+              class="relative z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors hover:text-fg motion-reduce:transition-none"
+            >
+              <LucidePresentation class="size-3.5" />
+            </button>
+          </UITooltip>
+        </div>
       {/if}
 
       <button
@@ -223,9 +321,29 @@
         </UIButton>
       </UITooltip>
 
+      {#if hasTodos || isTodosRoute}
+        <UITooltip text="Dashboard Todo Lintas Dokumen" position="bottom" align="end">
+          <a
+            href={currentDoc
+              ? `/todos?from=${encodeURIComponent(`/docs/${currentDoc.slug}`)}`
+              : '/todos'}
+            aria-label="Buka Dashboard Todo"
+            aria-current={isTodosRoute ? 'page' : undefined}
+            class={cn(
+              'inline-flex size-9 items-center justify-center rounded-lg text-emerald-500 transition-colors hover:bg-emerald-500/12 hover:text-emerald-400 motion-reduce:transition-none',
+              isTodosRoute && 'bg-emerald-500/15 ring-1 ring-emerald-500/35'
+            )}
+          >
+            <LucideSquareCheck class="size-[18px]" />
+          </a>
+        </UITooltip>
+      {/if}
+
       <UITooltip text="Graph & Mind Map Dokumen" position="bottom" align="end">
         <a
-          href="/graph"
+          href={currentDoc
+            ? `/graph?from=${encodeURIComponent(`/docs/${currentDoc.slug}`)}`
+            : '/graph'}
           aria-label="Buka Graph & Mind Map Dokumen"
           aria-current={isGraphRoute ? 'page' : undefined}
           class={cn(

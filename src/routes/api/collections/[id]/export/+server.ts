@@ -2,9 +2,21 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import JSZip from 'jszip'
 import { collectCollectionFilesForZip } from '$lib/server/docs'
+import { FILES_DIR, IMAGES_DIR } from '$lib/server/paths'
 import type { RequestHandler } from './$types'
 
-const STATIC_ROOT = path.resolve(process.cwd(), 'static')
+function resolveAssetPath(assetUrl: string): string | null {
+  const rel = assetUrl.replace(/^\/+/, '')
+  if (rel.startsWith('images/')) {
+    const resolved = path.resolve(IMAGES_DIR, rel.slice('images/'.length))
+    return resolved.startsWith(IMAGES_DIR + path.sep) ? resolved : null
+  }
+  if (rel.startsWith('files/')) {
+    const resolved = path.resolve(FILES_DIR, rel.slice('files/'.length))
+    return resolved.startsWith(FILES_DIR + path.sep) ? resolved : null
+  }
+  return null
+}
 
 export const GET: RequestHandler = async ({ params }) => {
   const collectionId = params.id?.trim() ?? ''
@@ -22,8 +34,8 @@ export const GET: RequestHandler = async ({ params }) => {
 
     for (const assetUrl of assetPaths) {
       const rel = assetUrl.replace(/^\/+/, '')
-      const resolved = path.resolve(STATIC_ROOT, rel)
-      if (!resolved.startsWith(STATIC_ROOT + path.sep)) continue
+      const resolved = resolveAssetPath(assetUrl)
+      if (!resolved) continue
       try {
         const buf = await fs.readFile(resolved)
         zip.file(`assets/${rel}`, buf)

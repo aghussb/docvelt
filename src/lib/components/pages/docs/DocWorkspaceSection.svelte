@@ -1,11 +1,17 @@
 <script lang="ts">
+  import { page } from '$app/state'
+  import { fly } from 'svelte/transition'
+  import LucideFolder from '$lib/components/icons/lucide/LucideFolder.svelte'
   import MobileDocsBottomBar from '$lib/components/layouts/MobileDocsBottomBar.svelte'
   import Sidebar from '$lib/components/layouts/Sidebar.svelte'
+  import SidebarNode from '$lib/components/layouts/SidebarNode.svelte'
   import TableOfContents from '$lib/components/layouts/TableOfContents.svelte'
   import DocViewer from '$lib/components/pages/docs/DocViewer.svelte'
   import UIButton from '$lib/components/ui/UIButton.svelte'
   import UIScrollArea from '$lib/components/ui/UIScrollArea.svelte'
+  import { uiStore } from '$lib/stores/ui.svelte'
   import type { DocDocument, DocNode } from '$lib/types/docs'
+  import { cn } from '$lib/utils/cn'
 
   let {
     doc,
@@ -20,13 +26,115 @@
   } = $props()
 
   let contentWrapEl = $state<HTMLElement | null>(null)
+  let quickScrollHostEl = $state<HTMLElement | null>(null)
+  let quickDragging = $state(false)
   let readProgress = $state(0)
-  let targetScrollTop = 0
-  let wheelRafId: number | null = null
+  let quickSidebarOpen = $state(false)
+  let quickSidebarTimer: ReturnType<typeof setTimeout> | null = null
+  const quickTree = $derived((page.data.collectionTree ?? page.data.tree ?? []) as DocNode[])
+  const isSidebarCollapsed = $derived(
+    uiStore.sidebarInitialized ? uiStore.sidebarCollapsed : Boolean(page.data.sidebarCollapsed)
+  )
+
+  function openQuickSidebar() {
+    if (quickSidebarTimer) {
+      clearTimeout(quickSidebarTimer)
+      quickSidebarTimer = null
+    }
+    quickSidebarOpen = true
+  }
+
+  function scheduleCloseQuickSidebar() {
+    if (quickDragging) return
+    if (quickSidebarTimer) clearTimeout(quickSidebarTimer)
+    quickSidebarTimer = setTimeout(() => {
+      if (quickDragging) return
+      quickSidebarOpen = false
+      quickSidebarTimer = null
+    }, 160)
+  }
+
+  // Horizontal drag-to-scroll for quick hover sidebar (matches Sidebar.svelte)
+  $effect(() => {
+    const host = quickScrollHostEl
+    if (!quickSidebarOpen || !host) return
+
+    let scrollEl: HTMLElement | null = null
+    let isPointerDown = false
+    let hasDragged = false
+    let startX = 0
+    let startScrollLeft = 0
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || !scrollEl) return
+      if (scrollEl.scrollWidth <= scrollEl.clientWidth + 1) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('button, input, select, textarea')) return
+      e.preventDefault()
+      isPointerDown = true
+      hasDragged = false
+      startX = e.clientX
+      startScrollLeft = scrollEl.scrollLeft
+      quickDragging = true
+    }
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isPointerDown || !scrollEl) return
+      if ((e.buttons & 1) === 0) {
+        onMouseUp()
+        return
+      }
+      const dx = e.clientX - startX
+      if (Math.abs(dx) > 4) hasDragged = true
+      scrollEl.scrollLeft = startScrollLeft - dx
+    }
+
+    const onMouseUp = () => {
+      if (!isPointerDown) return
+      isPointerDown = false
+      quickDragging = false
+    }
+
+    const onClickCapture = (e: MouseEvent) => {
+      if (hasDragged) {
+        e.preventDefault()
+        e.stopPropagation()
+        hasDragged = false
+      }
+    }
+
+    const bind = () => {
+      scrollEl = host.querySelector<HTMLElement>('.simplebar-content-wrapper')
+      if (!scrollEl) return false
+      scrollEl.addEventListener('mousedown', onMouseDown)
+      scrollEl.addEventListener('click', onClickCapture, true)
+      return true
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    if (!bind()) timer = setTimeout(bind, 80)
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
+    window.addEventListener('blur', onMouseUp)
+    window.addEventListener('pointercancel', onMouseUp)
+
+    return () => {
+      if (timer) clearTimeout(timer)
+      quickDragging = false
+      scrollEl?.removeEventListener('mousedown', onMouseDown)
+      scrollEl?.removeEventListener('click', onClickCapture, true)
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+      window.removeEventListener('blur', onMouseUp)
+      window.removeEventListener('pointercancel', onMouseUp)
+    }
+  })
 
   $effect(() => {
     const _slug = doc.slug
     readProgress = 0
+    quickSidebarOpen = false
     const host = contentWrapEl
     if (!host) return
 
@@ -69,13 +177,7 @@
     if (!contentScroll) return
 
     const target = event.target as HTMLElement | null
-    if (target && contentWrapEl?.contains(target)) {
-      if (wheelRafId !== null) {
-        cancelAnimationFrame(wheelRafId)
-        wheelRafId = null
-      }
-      return
-    }
+    if (target && contentWrapEl?.contains(target)) return
 
     const otherScroll = target?.closest<HTMLElement>('.simplebar-content-wrapper')
     if (otherScroll && otherScroll !== contentScroll) {
@@ -87,42 +189,70 @@
     }
 
     event.preventDefault()
-    const maxScroll = Math.max(0, contentScroll.scrollHeight - contentScroll.clientHeight)
-    const delta = normalizeWheelDelta(event, contentScroll)
-
-    if (wheelRafId === null) {
-      targetScrollTop = contentScroll.scrollTop
-    }
-    targetScrollTop = Math.max(0, Math.min(maxScroll, targetScrollTop + delta))
-
-    const animateStep = () => {
-      const current = contentScroll.scrollTop
-      const diff = targetScrollTop - current
-      if (Math.abs(diff) < 0.5) {
-        contentScroll.scrollTop = targetScrollTop
-        wheelRafId = null
-        return
-      }
-      contentScroll.scrollTop = current + diff * 0.22
-      wheelRafId = requestAnimationFrame(animateStep)
-    }
-
-    if (wheelRafId === null) {
-      wheelRafId = requestAnimationFrame(animateStep)
-    }
+    contentScroll.scrollTop += normalizeWheelDelta(event, contentScroll)
   }
 </script>
 
 <div onwheel={handleOuterWheel} class="relative h-[calc(100dvh-4rem)] w-full overflow-hidden">
   <div
     aria-hidden="true"
-    class="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-accent/35 to-transparent"
+    class="no-print pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-accent/35 to-transparent"
   ></div>
   <div
     aria-hidden="true"
     class="pointer-events-none absolute top-0 left-0 z-30 h-[2px] bg-accent-strong transition-[width] duration-100 ease-out motion-reduce:transition-none"
     style={`width: ${readProgress}%`}
   ></div>
+
+  <!-- Wide-preview sticky top-left FAB that reveals a full-height left navigation Sidebar on hover -->
+  {#if isSidebarCollapsed && quickTree.length > 0}
+    <div
+      role="region"
+      aria-label="Navigasi cepat sidebar kiri"
+      class="no-print hidden lg:block"
+      onmouseenter={openQuickSidebar}
+      onmouseleave={scheduleCloseQuickSidebar}
+    >
+      <button
+        type="button"
+        aria-label="Tampilkan navigasi struktur folder"
+        aria-expanded={quickSidebarOpen}
+        onclick={() => (quickSidebarOpen = !quickSidebarOpen)}
+        class={cn(
+          'absolute top-4 left-4 z-40 inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border shadow-md backdrop-blur-md transition-all duration-150 motion-reduce:transition-none',
+          quickSidebarOpen
+            ? 'pointer-events-none opacity-0'
+            : 'border-border bg-bg-elevated/90 text-fg-muted hover:border-accent-strong/50 hover:bg-bg-muted hover:text-accent-strong'
+        )}
+      >
+        <LucideFolder class="size-4" />
+      </button>
+
+      {#if quickSidebarOpen}
+        <aside
+          transition:fly={{ x: -24, duration: 180 }}
+          aria-label="Navigasi dokumen"
+          class="absolute inset-y-0 left-0 z-40 flex h-full w-64 flex-col border-r border-border bg-bg/95 shadow-2xl backdrop-blur-md"
+        >
+          <div
+            bind:this={quickScrollHostEl}
+            class={cn(
+              'min-h-0 flex-1 overflow-hidden',
+              quickDragging ? 'cursor-grabbing select-none' : 'cursor-grab'
+            )}
+          >
+            <UIScrollArea class="h-full px-3 py-4">
+              <nav class="w-max min-w-full space-y-1 pr-4" aria-label="Daftar dokumentasi">
+                {#each quickTree as node (node.slug)}
+                  <SidebarNode {node} depth={0} fullMode={true} />
+                {/each}
+              </nav>
+            </UIScrollArea>
+          </div>
+        </aside>
+      {/if}
+    </div>
+  {/if}
 
   <div class="mx-auto flex h-full w-full max-w-[90rem] overflow-hidden">
     <Sidebar />

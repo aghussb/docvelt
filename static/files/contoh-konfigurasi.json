@@ -1,6 +1,0 @@
-{
-  "app": "docvelt",
-  "version": "1.0.0",
-  "theme": "dark",
-  "features": ["mermaid", "dbml", "excalidraw", "graph"]
-}

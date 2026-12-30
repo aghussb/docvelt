@@ -1,9 +1,10 @@
 import { json } from '@sveltejs/kit'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { FILES_DIR } from '$lib/server/paths'
 import type { RequestHandler } from './$types'
 
-const UPLOAD_DIR = path.resolve(process.cwd(), 'static', 'files')
+const UPLOAD_DIR = FILES_DIR
 const MAX_SIZE_BYTES = 25 * 1024 * 1024
 
 const ALLOWED_EXTENSIONS = new Set([

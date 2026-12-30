@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { invalidateAll } from '$app/navigation'
   import { page } from '$app/state'
   import { onClickOutside } from 'runed'
   import { scale } from 'svelte/transition'
@@ -9,16 +10,23 @@
   import LucideArrowRight from '$lib/components/icons/lucide/LucideArrowRight.svelte'
   import LucideBookmark from '$lib/components/icons/lucide/LucideBookmark.svelte'
   import LucideCheck from '$lib/components/icons/lucide/LucideCheck.svelte'
+  import LucideChevronDown from '$lib/components/icons/lucide/LucideChevronDown.svelte'
   import LucideCopy from '$lib/components/icons/lucide/LucideCopy.svelte'
   import LucideDownload from '$lib/components/icons/lucide/LucideDownload.svelte'
+  import LucideFileText from '$lib/components/icons/lucide/LucideFileText.svelte'
   import LucideInfo from '$lib/components/icons/lucide/LucideInfo.svelte'
   import LucideLink from '$lib/components/icons/lucide/LucideLink.svelte'
+  import LucideLoaderCircle from '$lib/components/icons/lucide/LucideLoaderCircle.svelte'
+  import LucidePencil from '$lib/components/icons/lucide/LucidePencil.svelte'
   import LucidePresentation from '$lib/components/icons/lucide/LucidePresentation.svelte'
   import LucideTag from '$lib/components/icons/lucide/LucideTag.svelte'
   import LucideX from '$lib/components/icons/lucide/LucideX.svelte'
   import UIContainer from '$lib/components/ui/UIContainer.svelte'
   import UITooltip from '$lib/components/ui/UITooltip.svelte'
+  import { apiUpdateDoc } from '$lib/api/docs'
   import { bookmarksStore } from '$lib/stores/bookmarks.svelte'
+  import { readingStore } from '$lib/stores/reading.svelte'
+  import { recentDocsStore } from '$lib/stores/recent.svelte'
   import { themeStore } from '$lib/stores/theme.svelte'
   import { uiStore } from '$lib/stores/ui.svelte'
   import type { DocDocument, DocNode } from '$lib/types/docs'
@@ -41,10 +49,18 @@
 
   let articleRef = $state<HTMLElement | null>(null)
   let infoWrapRef = $state<HTMLElement | null>(null)
+  let exportWrapRef = $state<HTMLElement | null>(null)
+  let readingWrapRef = $state<HTMLElement | null>(null)
   let infoOpen = $state(false)
+  let exportOpen = $state(false)
+  let readingOpen = $state(false)
+  let scrollProgress = $state(0)
   let hitCount = $state(0)
   let dismissedForQuery = $state<string | null>(null)
   let copiedMd = $state(false)
+  let exportingDocx = $state(false)
+  let todoSaveTimer: ReturnType<typeof setTimeout> | null = null
+  let latestRawForTodos = $state('')
   const isFavorited = $derived(bookmarksStore.isFavorite(doc.slug))
 
   const docTags = $derived(doc.meta.tags ?? [])
@@ -66,6 +82,47 @@
       if (infoOpen) infoOpen = false
     }
   )
+
+  onClickOutside(
+    () => exportWrapRef,
+    () => {
+      if (exportOpen) exportOpen = false
+    }
+  )
+
+  onClickOutside(
+    () => readingWrapRef,
+    () => {
+      if (readingOpen) readingOpen = false
+    }
+  )
+
+  $effect(() => {
+    const slug = doc.slug
+    const title = doc.meta.title
+    untrack(() => recentDocsStore.record(slug, title))
+  })
+
+  $effect(() => {
+    if (typeof window === 'undefined') return
+    const _slug = doc.slug
+    const scrollEl = document.querySelector<HTMLElement>(
+      '[data-doc-scroll] .simplebar-content-wrapper'
+    )
+    const updateProgress = () => {
+      if (scrollEl) {
+        const max = scrollEl.scrollHeight - scrollEl.clientHeight
+        scrollProgress = max > 0 ? Math.min(100, Math.max(0, (scrollEl.scrollTop / max) * 100)) : 0
+      } else {
+        const max = document.documentElement.scrollHeight - window.innerHeight
+        scrollProgress = max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0
+      }
+    }
+    updateProgress()
+    const target: EventTarget = scrollEl ?? window
+    target.addEventListener('scroll', updateProgress, { passive: true })
+    return () => target.removeEventListener('scroll', updateProgress)
+  })
 
   function copyFilePath() {
     void navigator.clipboard.writeText(`content/${doc.filePath}`).then(() => {
@@ -90,6 +147,35 @@
       body: doc.body,
       filePath: doc.filePath
     })
+  }
+
+  async function exportDocx() {
+    if (exportingDocx) return
+    exportingDocx = true
+    try {
+      const res = await fetch(`/api/docs/export-docx?slug=${encodeURIComponent(doc.slug)}`)
+      if (!res.ok) {
+        const msg = await res.text()
+        throw new Error(msg || 'Gagal mengekspor ke DOCX')
+      }
+      const blob = await res.blob()
+      const disposition = res.headers.get('content-disposition') ?? ''
+      const match = disposition.match(/filename="([^"]+)"/)
+      const filename = match?.[1] ?? `${doc.slug.split('/').pop() || 'dokumen'}.docx`
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      toast.success(`Berhasil mengekspor ${filename}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengekspor dokumen ke DOCX')
+    } finally {
+      exportingDocx = false
+    }
   }
 
   async function copyMarkdown() {
@@ -118,9 +204,7 @@
     toast.success(`Berhasil mengunduh ${link.download}`)
   }
 
-  const rawHighlightParam = $derived(
-    typeof window !== 'undefined' ? (page.url.searchParams.get('highlight') ?? '').trim() : ''
-  )
+  const rawHighlightParam = $derived((page.url.searchParams.get('highlight') ?? '').trim())
   const highlightQuery = $derived(
     rawHighlightParam && rawHighlightParam !== dismissedForQuery ? rawHighlightParam : ''
   )
@@ -265,6 +349,223 @@
     }
   })
 
+  function extractYouTubeId(rawUrl: string): string | null {
+    try {
+      const u = new URL(rawUrl, window.location.origin)
+      const host = u.hostname.replace(/^www\./, '').toLowerCase()
+      if (host === 'youtu.be') {
+        const id = u.pathname.replace(/^\/+/, '').split('/')[0]
+        return id && /^[a-zA-Z0-9_-]{6,}$/.test(id) ? id : null
+      }
+      if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+        if (u.pathname === '/watch') {
+          const id = u.searchParams.get('v')
+          return id && /^[a-zA-Z0-9_-]{6,}$/.test(id) ? id : null
+        }
+        const m = u.pathname.match(/^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{6,})/)
+        return m?.[1] ?? null
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
+  function isDirectVideoUrl(rawUrl: string): boolean {
+    const clean = rawUrl.split('#')[0].split('?')[0].toLowerCase()
+    return /\.(mp4|webm|mov|m4v|ogv|ogg)$/.test(clean)
+  }
+
+  $effect(() => {
+    latestRawForTodos = doc.raw
+    if (todoSaveTimer) {
+      clearTimeout(todoSaveTimer)
+      todoSaveTimer = null
+    }
+  })
+
+  /**
+   * Toggle the N-th task checkbox INSIDE `::todo ... ::` blocks only (matches rendered card order).
+   */
+  function toggleTaskLineInRaw(raw: string, targetIndex: number, checked: boolean): string {
+    const lines = raw.replace(/\r\n/g, '\n').split('\n')
+    let inFence = false
+    let inTodo = false
+    let taskIdx = 0
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      if (/^```/.test(line.trimStart())) {
+        inFence = !inFence
+        continue
+      }
+      if (inFence) continue
+      if (!inTodo && /^::todo(?:\{[^}]*\})?\s*$/.test(line)) {
+        inTodo = true
+        continue
+      }
+      if (inTodo && /^::\s*$/.test(line)) {
+        inTodo = false
+        continue
+      }
+      if (!inTodo) continue
+      const m = /^(\s*(?:[-*+]|\d+\.)\s+\[)([ xX])(\].*)$/.exec(line)
+      if (!m) continue
+      if (taskIdx === targetIndex) {
+        lines[i] = `${m[1]}${checked ? 'x' : ' '}${m[3]}`
+        break
+      }
+      taskIdx++
+    }
+    return lines.join('\n')
+  }
+
+  function setCardStatus(card: HTMLElement | null, text: string) {
+    if (!card) return
+    const el = card.querySelector<HTMLElement>('[data-todo-status]')
+    if (el) el.textContent = text
+  }
+
+  function scheduleTodoSave(targetSlug: string, activeCard: HTMLElement | null) {
+    setCardStatus(activeCard, 'Menunggu simpan...')
+    if (todoSaveTimer) clearTimeout(todoSaveTimer)
+    todoSaveTimer = setTimeout(async () => {
+      todoSaveTimer = null
+      setCardStatus(activeCard, 'Menyimpan...')
+      try {
+        const res = await apiUpdateDoc(targetSlug, latestRawForTodos)
+        if (!res.success) {
+          setCardStatus(activeCard, '')
+          toast.error(res.message || 'Gagal menyimpan perubahan checklist')
+          return
+        }
+        setCardStatus(activeCard, 'Tersimpan')
+        await invalidateAll()
+        window.setTimeout(() => {
+          if (activeCard?.querySelector('[data-todo-status]')?.textContent === 'Tersimpan') {
+            setCardStatus(activeCard, '')
+          }
+        }, 1600)
+      } catch {
+        setCardStatus(activeCard, '')
+        toast.error('Gagal menyimpan perubahan checklist')
+      }
+    }, 800)
+  }
+
+  function attachInteractiveTodos(container: HTMLElement) {
+    const _html = doc.html
+
+    const syncCard = (card: HTMLElement) => {
+      const boxes = Array.from(card.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+      const total = boxes.length
+      const done = boxes.filter((b) => b.checked).length
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0
+      card.classList.toggle('is-complete', total > 0 && done === total)
+      const countEl = card.querySelector<HTMLElement>('[data-todo-count]')
+      const fillEl = card.querySelector<HTMLElement>('[data-todo-fill]')
+      if (countEl) countEl.textContent = `${done}/${total} (${pct}%)`
+      if (fillEl) fillEl.style.width = `${pct}%`
+    }
+
+    const syncAll = () => {
+      const cards = Array.from(container.querySelectorAll<HTMLElement>('.doc-todo-card[data-todo]'))
+      let globalIdx = 0
+      for (const card of cards) {
+        const boxes = Array.from(card.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+        for (const box of boxes) {
+          box.disabled = false
+          box.dataset.todoIndex = String(globalIdx++)
+          const li = box.closest('li')
+          if (li) li.classList.toggle('is-checked', box.checked)
+        }
+        syncCard(card)
+      }
+    }
+
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!target) return
+      const card = target.closest<HTMLElement>('.doc-todo-card[data-todo]')
+      if (!card || !container.contains(card)) return
+      if (target instanceof HTMLInputElement && target.type === 'checkbox') return
+      if (target.closest('a, button, input, textarea, select')) return
+      const li = target.closest('li')
+      if (!li || !card.contains(li)) return
+      const box = li.querySelector<HTMLInputElement>(':scope > input[type="checkbox"]')
+      if (!box) return
+      box.checked = !box.checked
+      box.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+
+    const onChange = (event: Event) => {
+      const target = event.target as HTMLElement | null
+      if (!(target instanceof HTMLInputElement) || target.type !== 'checkbox') return
+      const card = target.closest<HTMLElement>('.doc-todo-card[data-todo]')
+      if (!card || !container.contains(card)) return
+      const idx = Number.parseInt(target.dataset.todoIndex ?? '-1', 10)
+      if (Number.isNaN(idx) || idx < 0) return
+
+      const li = target.closest('li')
+      if (li) li.classList.toggle('is-checked', target.checked)
+      syncCard(card)
+
+      latestRawForTodos = toggleTaskLineInRaw(latestRawForTodos || doc.raw, idx, target.checked)
+      scheduleTodoSave(doc.slug, card)
+    }
+
+    syncAll()
+    container.addEventListener('change', onChange)
+    container.addEventListener('click', onClick)
+    return () => {
+      container.removeEventListener('change', onChange)
+      container.removeEventListener('click', onClick)
+    }
+  }
+
+  function smoothScrollToHash(id: string, updateUrl = true) {
+    if (!id || typeof window === 'undefined') return
+    const targetEl = document.getElementById(id)
+    const hash = `#${id}`
+    if (updateUrl) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}${hash}`
+      )
+    }
+    if (!targetEl) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const behavior: ScrollBehavior = reduced ? 'auto' : 'smooth'
+    const scrollContainer = document.querySelector<HTMLElement>(
+      '[data-doc-scroll] .simplebar-content-wrapper'
+    )
+    if (scrollContainer) {
+      const top =
+        targetEl.getBoundingClientRect().top -
+        scrollContainer.getBoundingClientRect().top +
+        scrollContainer.scrollTop -
+        28
+      scrollContainer.scrollTo({ top: Math.max(0, top), behavior })
+    } else {
+      targetEl.scrollIntoView({ behavior, block: 'start' })
+    }
+    // Subtle pulse highlight on footnote targets
+    if (id.startsWith('fn-') || id.startsWith('fnref-')) {
+      targetEl.classList.remove('is-hash-highlight')
+      void targetEl.offsetWidth
+      targetEl.classList.add('is-hash-highlight')
+    }
+  }
+
+  $effect(() => {
+    const hash = page.url.hash
+    const _slug = doc.slug
+    if (!hash || hash.length < 2) return
+    const id = decodeURIComponent(hash.slice(1))
+    const timer = setTimeout(() => smoothScrollToHash(id, false), 60)
+    return () => clearTimeout(timer)
+  })
+
   function handleArticleClick(event: MouseEvent) {
     const target = event.target as HTMLElement | null
     if (!target) return
@@ -279,27 +580,25 @@
         : (headingElClick?.id ?? '')
       if (id) {
         const hash = `#${id}`
-        const targetHeading = document.getElementById(id)
         const nextUrl = `${window.location.origin}${window.location.pathname}${hash}`
-        window.history.replaceState(null, '', `${window.location.pathname}${hash}`)
-        const scrollContainer = document.querySelector<HTMLElement>(
-          '[data-doc-scroll] .simplebar-content-wrapper'
-        )
-        if (targetHeading && scrollContainer) {
-          const top =
-            targetHeading.getBoundingClientRect().top -
-            scrollContainer.getBoundingClientRect().top +
-            scrollContainer.scrollTop -
-            28
-          scrollContainer.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
-        } else {
-          targetHeading?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
+        smoothScrollToHash(id, true)
         void navigator.clipboard.writeText(nextUrl).then(() => {
           toast.success(`Tautan ${hash} disalin`)
         })
       }
       return
+    }
+
+    // 0b. Any in-page hash link (#fn-..., #fnref-..., #section) -> smooth scroll inside SimpleBar
+    const hashLink = target.closest<HTMLAnchorElement>('a[href^="#"]')
+    if (hashLink) {
+      const rawHref = hashLink.getAttribute('href') ?? ''
+      if (rawHref.length > 1) {
+        event.preventDefault()
+        const id = decodeURIComponent(rawHref.slice(1))
+        smoothScrollToHash(id, true)
+        return
+      }
     }
 
     // 1. Downloadable / Previewable File Card (::file{...})
@@ -328,8 +627,51 @@
         return
       }
 
+      // Video files open directly in MediaLightbox player
+      if (['mp4', 'webm', 'mov', 'm4v', 'ogv', 'ogg'].includes(ext)) {
+        uiStore.openLightbox({
+          type: 'video',
+          src: `${url}?inline=1`,
+          title: name,
+          downloadUrl: url
+        })
+        return
+      }
+
       uiStore.openFilePreview({ url, name, size, date, ext })
       return
+    }
+
+    // 1b. YouTube & direct video links open directly in MediaLightbox
+    const linkEl = target.closest<HTMLAnchorElement>('a[href]')
+    if (
+      linkEl &&
+      !linkEl.hasAttribute('data-heading-anchor') &&
+      !linkEl.hasAttribute('data-file-download')
+    ) {
+      const href = linkEl.getAttribute('href') ?? ''
+      const ytId = extractYouTubeId(href)
+      if (ytId) {
+        event.preventDefault()
+        uiStore.openLightbox({
+          type: 'youtube',
+          videoId: ytId,
+          title: linkEl.textContent?.trim() || 'Video YouTube',
+          url: href
+        })
+        return
+      }
+      if (isDirectVideoUrl(href)) {
+        event.preventDefault()
+        const filename = href.split('#')[0].split('?')[0].split('/').pop() || 'video.mp4'
+        uiStore.openLightbox({
+          type: 'video',
+          src: href.startsWith('/files/') && !href.includes('?') ? `${href}?inline=1` : href,
+          title: linkEl.textContent?.trim() || filename,
+          downloadUrl: href
+        })
+        return
+      }
     }
 
     // 2. File Tree Collapse All / Expand All
@@ -379,6 +721,22 @@
       }
       for (const panel of group.querySelectorAll<HTMLElement>('[data-code-panel]')) {
         panel.classList.toggle('is-active', panel.dataset.codePanel === tabIdx)
+      }
+      return
+    }
+
+    // 2b. ::tabs general content tab switching
+    const contentTabBtn = target.closest<HTMLButtonElement>('button[data-tab-btn]')
+    if (contentTabBtn) {
+      const group = contentTabBtn.closest('.doc-tabs')
+      const tabIdx = contentTabBtn.dataset.tabBtn
+      if (!group || tabIdx === undefined) return
+
+      for (const btn of group.querySelectorAll<HTMLButtonElement>('button[data-tab-btn]')) {
+        btn.classList.toggle('is-active', btn.dataset.tabBtn === tabIdx)
+      }
+      for (const panel of group.querySelectorAll<HTMLElement>('[data-tab-panel]')) {
+        panel.classList.toggle('is-active', panel.dataset.tabPanel === tabIdx)
       }
       return
     }
@@ -454,137 +812,285 @@
   }
 </script>
 
+<div
+  aria-hidden="true"
+  class="no-print pointer-events-none fixed top-0 left-0 z-50 h-0.5 bg-accent-strong transition-[width] duration-75 ease-out"
+  style={`width: ${scrollProgress}%`}
+></div>
+
 <UIContainer
   el="section"
   class={cn(
     'pt-5 pb-24 transition-[max-width,padding] duration-300 ease-in-out motion-reduce:transition-none lg:py-8',
-    uiStore.sidebarCollapsed ? 'max-w-[75rem] px-4 sm:px-6' : 'max-w-[48rem] px-4 sm:px-6 lg:px-10'
+    (uiStore.sidebarInitialized ? uiStore.sidebarCollapsed : Boolean(page.data.sidebarCollapsed))
+      ? 'max-w-[75rem] px-4 sm:px-6'
+      : 'max-w-[48rem] px-4 sm:px-6 lg:px-10'
   )}
 >
-  <div
-    class={cn(
-      'no-print flex items-center justify-between gap-3',
-      visibleTags.length > 0 ? 'mb-3 lg:mb-5' : 'mb-0 lg:mb-5'
-    )}
-  >
-    <!-- Lightweight #tag list (max 3 inline + +N opening Info popover) -->
-    <div class="flex min-w-0 items-center gap-2 overflow-hidden">
-      {#if visibleTags.length > 0}
-        {#each visibleTags as tag (tag)}
-          <span class="truncate font-mono text-[11px] font-medium text-fg-subtle">
-            <span class="text-accent-strong">#</span>{tag}
-          </span>
-        {/each}
-        {#if hiddenTagCount > 0}
-          <button
-            type="button"
-            onclick={() => (infoOpen = true)}
-            title="Lihat semua tag di informasi dokumen"
-            class="shrink-0 cursor-pointer rounded-full bg-bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-fg-muted transition-colors hover:bg-accent-soft hover:text-accent-strong motion-reduce:transition-none"
-          >
-            +{hiddenTagCount}
-          </button>
-        {/if}
-      {/if}
+  <div class="no-print mb-0 flex items-center justify-between gap-3 lg:mb-5">
+    <!-- Left: Updated Date -->
+    <div class="flex min-w-0 items-center">
+      <span class="hidden shrink-0 text-xs whitespace-nowrap text-fg-subtle lg:inline">
+        {formattedDate}
+      </span>
     </div>
 
-    <!-- Single-row icon-only segmented action group (desktop only; mobile uses bottom bar) -->
-    <div class="relative hidden shrink-0 items-center lg:flex" bind:this={infoWrapRef}>
-      <div
-        role="group"
-        aria-label="Aksi dokumen"
-        class="inline-flex h-8 items-center divide-x divide-border rounded-lg border border-border bg-bg-muted/50"
+    <!-- Desktop top actions: Tipografi + Bookmark + Edit halaman + Split Copy Markdown dropdown -->
+    <div class="relative hidden shrink-0 items-center gap-2 lg:flex" bind:this={infoWrapRef}>
+      <div class="relative" bind:this={readingWrapRef}>
+        <UITooltip text="Pengaturan Fokus Baca" position="bottom" align="end">
+          <button
+            type="button"
+            aria-label="Pengaturan Fokus Baca"
+            aria-expanded={readingOpen}
+            onclick={() => (readingOpen = !readingOpen)}
+            class={cn(
+              'inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border px-2 font-serif text-xs font-semibold transition-colors motion-reduce:transition-none',
+              readingOpen || !readingStore.isDefault
+                ? 'border-accent-strong/40 bg-accent-soft text-accent-strong'
+                : 'border-border bg-bg-muted/50 text-fg-muted hover:bg-bg-muted hover:text-fg'
+            )}
+          >
+            Aa
+          </button>
+        </UITooltip>
+
+        {#if readingOpen}
+          <div
+            transition:scale={{ duration: 120, start: 0.96 }}
+            class="absolute top-full right-0 z-40 mt-1.5 w-60 rounded-xl border border-border-strong bg-bg-elevated p-3 shadow-2xl"
+          >
+            <div class="mb-2.5 flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-fg">Fokus Baca</span>
+              {#if !readingStore.isDefault}
+                <button
+                  type="button"
+                  onclick={() => readingStore.reset()}
+                  class="cursor-pointer text-[10px] font-medium text-accent-strong hover:underline"
+                >
+                  Reset
+                </button>
+              {/if}
+            </div>
+
+            <div class="space-y-2.5">
+              <div>
+                <span class="mb-1 block text-[10px] font-medium text-fg-subtle uppercase">
+                  Ukuran Font
+                </span>
+                <div
+                  class="grid grid-cols-3 gap-1 rounded-lg border border-border bg-bg-muted p-0.5"
+                >
+                  {#each [{ id: 'sm', label: 'Kecil' }, { id: 'md', label: 'Normal' }, { id: 'lg', label: 'Besar' }] as opt (opt.id)}
+                    <button
+                      type="button"
+                      onclick={() => readingStore.setFontSize(opt.id as 'sm' | 'md' | 'lg')}
+                      class={cn(
+                        'cursor-pointer rounded-md py-1 text-[11px] font-medium transition-colors',
+                        readingStore.fontSize === opt.id
+                          ? 'bg-bg text-fg shadow-xs'
+                          : 'text-fg-muted hover:text-fg'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <div>
+                <span class="mb-1 block text-[10px] font-medium text-fg-subtle uppercase">
+                  Jarak Baris
+                </span>
+                <div
+                  class="grid grid-cols-3 gap-1 rounded-lg border border-border bg-bg-muted p-0.5"
+                >
+                  {#each [{ id: 'tight', label: 'Rapat' }, { id: 'normal', label: 'Normal' }, { id: 'relaxed', label: 'Lega' }] as opt (opt.id)}
+                    <button
+                      type="button"
+                      onclick={() =>
+                        readingStore.setLineHeight(opt.id as 'tight' | 'normal' | 'relaxed')}
+                      class={cn(
+                        'cursor-pointer rounded-md py-1 text-[11px] font-medium transition-colors',
+                        readingStore.lineHeight === opt.id
+                          ? 'bg-bg text-fg shadow-xs'
+                          : 'text-fg-muted hover:text-fg'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <div>
+                <span class="mb-1 block text-[10px] font-medium text-fg-subtle uppercase">
+                  Lebar Kolom
+                </span>
+                <div
+                  class="grid grid-cols-3 gap-1 rounded-lg border border-border bg-bg-muted p-0.5"
+                >
+                  {#each [{ id: 'narrow', label: 'Ringkas' }, { id: 'normal', label: 'Normal' }, { id: 'wide', label: 'Lebar' }] as opt (opt.id)}
+                    <button
+                      type="button"
+                      onclick={() => readingStore.setWidth(opt.id as 'narrow' | 'normal' | 'wide')}
+                      class={cn(
+                        'cursor-pointer rounded-md py-1 text-[11px] font-medium transition-colors',
+                        readingStore.width === opt.id
+                          ? 'bg-bg text-fg shadow-xs'
+                          : 'text-fg-muted hover:text-fg'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            </div>
+          </div>
+        {/if}
+      </div>
+      <UITooltip
+        text={isFavorited ? 'Hapus dari Favorit' : 'Simpan ke Favorit'}
+        position="bottom"
+        align="end"
       >
-        <UITooltip
-          text={isFavorited ? 'Hapus dari Favorit' : 'Simpan ke Favorit'}
-          position="bottom"
-          align="end"
+        <button
+          type="button"
+          aria-label={isFavorited ? 'Hapus dari Favorit' : 'Simpan ke Favorit'}
+          aria-pressed={isFavorited}
+          onclick={toggleBookmark}
+          class={cn(
+            'inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border transition-colors motion-reduce:transition-none',
+            isFavorited
+              ? 'border-amber-500/40 bg-amber-500/12 text-amber-500 hover:bg-amber-500/20'
+              : 'bg-bg-muted/50 text-fg-muted hover:bg-bg-muted hover:text-fg'
+          )}
         >
-          <button
-            type="button"
-            aria-label={isFavorited ? 'Hapus dari Favorit' : 'Simpan ke Favorit'}
-            aria-pressed={isFavorited}
-            onclick={toggleBookmark}
-            class={cn(
-              'inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-l-lg transition-colors motion-reduce:transition-none',
-              isFavorited
-                ? 'bg-amber-500/12 text-amber-500 hover:bg-amber-500/20'
-                : 'text-fg-muted hover:bg-bg-muted hover:text-fg'
-            )}
-          >
-            <LucideBookmark class="size-3.5" filled={isFavorited} />
-          </button>
-        </UITooltip>
+          <LucideBookmark class="size-3.5" filled={isFavorited} />
+        </button>
+      </UITooltip>
 
-        <UITooltip text="Mode Presentasi (pisahkan slide dengan ---)" position="bottom" align="end">
-          <button
-            type="button"
-            aria-label="Buka mode presentasi"
-            onclick={openPresentation}
-            class="inline-flex h-8 w-8 cursor-pointer items-center justify-center text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg motion-reduce:transition-none"
-          >
-            <LucidePresentation class="size-3.5" />
-          </button>
-        </UITooltip>
+      <a
+        href={`/edit/${doc.slug}`}
+        class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-bg-muted/50 px-2.5 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none"
+      >
+        <LucidePencil class="size-3.5 text-accent-strong" />
+        <span>Edit halaman</span>
+      </a>
 
-        <UITooltip text="Lihat file Markdown mentah (.md)" position="bottom" align="end">
-          <a
-            href={`/raw/${doc.slug}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Lihat Raw Markdown"
-            class="inline-flex h-8 w-8 items-center justify-center text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg motion-reduce:transition-none"
-          >
-            <BiMarkdown class="size-4" />
-          </a>
-        </UITooltip>
-
-        <UITooltip
-          text={copiedMd ? 'Tersalin!' : 'Salin isi Markdown (.md)'}
-          position="bottom"
-          align="end"
+      <!-- Split Copy Markdown button + caret dropdown -->
+      <div
+        class="relative inline-flex h-8 items-center divide-x divide-border rounded-lg border border-border bg-bg-muted/50"
+        bind:this={exportWrapRef}
+      >
+        <button
+          type="button"
+          aria-label="Salin isi Markdown"
+          onclick={() => void copyMarkdown()}
+          class="inline-flex h-full cursor-pointer items-center gap-1.5 rounded-l-lg px-2.5 text-xs font-medium whitespace-nowrap text-fg transition-colors hover:bg-bg-muted motion-reduce:transition-none"
         >
-          <button
-            type="button"
-            aria-label="Salin isi Markdown"
-            onclick={() => void copyMarkdown()}
-            class="inline-flex h-8 w-8 cursor-pointer items-center justify-center text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg motion-reduce:transition-none"
-          >
-            {#if copiedMd}
-              <LucideCheck class="size-3.5 text-emerald-500" />
-            {:else}
-              <LucideCopy class="size-3.5" />
-            {/if}
-          </button>
-        </UITooltip>
+          {#if copiedMd}
+            <LucideCheck class="size-3.5 text-emerald-500" />
+            <span>Tersalin</span>
+          {:else}
+            <LucideCopy class="size-3.5 text-fg-muted" />
+            <span>Copy markdown</span>
+          {/if}
+        </button>
 
-        <UITooltip text="Unduh file Markdown (.md)" position="bottom" align="end">
-          <button
-            type="button"
-            aria-label="Unduh file Markdown"
-            onclick={exportMarkdown}
-            class="inline-flex h-8 w-8 cursor-pointer items-center justify-center text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg motion-reduce:transition-none"
-          >
-            <LucideDownload class="size-3.5" />
-          </button>
-        </UITooltip>
+        <button
+          type="button"
+          aria-label="Aksi dokumen lainnya"
+          aria-expanded={exportOpen}
+          onclick={() => {
+            infoOpen = false
+            exportOpen = !exportOpen
+          }}
+          class={cn(
+            'inline-flex h-full w-7 cursor-pointer items-center justify-center rounded-r-lg text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg motion-reduce:transition-none',
+            exportOpen && 'bg-bg-muted text-fg'
+          )}
+        >
+          {#if exportingDocx}
+            <LucideLoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
+          {:else}
+            <LucideChevronDown class="size-3.5" />
+          {/if}
+        </button>
 
-        <UITooltip text="Informasi dokumen Markdown" position="bottom" align="end">
-          <button
-            type="button"
-            aria-label="Informasi dokumen"
-            aria-expanded={infoOpen}
-            onclick={() => (infoOpen = !infoOpen)}
-            class={cn(
-              'inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-r-lg transition-colors motion-reduce:transition-none',
-              infoOpen
-                ? 'bg-accent-soft text-accent-strong'
-                : 'text-fg-muted hover:bg-bg-muted hover:text-fg'
-            )}
+        {#if exportOpen}
+          <div
+            transition:scale={{ duration: 110, start: 0.96 }}
+            role="menu"
+            aria-label="Aksi dokumen lainnya"
+            class="absolute top-full right-0 z-40 mt-1.5 w-52 rounded-xl border border-border-strong bg-bg-elevated p-1 shadow-xl"
           >
-            <LucideInfo class="size-3.5" />
-          </button>
-        </UITooltip>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={exportingDocx}
+              onclick={() => {
+                exportOpen = false
+                void exportDocx()
+              }}
+              class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:bg-bg-muted disabled:opacity-60"
+            >
+              <LucideFileText class="size-3.5 text-fg-subtle" />
+              <span>Export Word (.docx)</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                exportOpen = false
+                window.print()
+              }}
+              class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:bg-bg-muted"
+            >
+              <LucideDownload class="size-3.5 text-fg-subtle" />
+              <span>Cetak / Simpan PDF</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                exportOpen = false
+                exportMarkdown()
+              }}
+              class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:bg-bg-muted"
+            >
+              <LucideDownload class="size-3.5 text-fg-subtle" />
+              <span>Unduh Markdown (.md)</span>
+            </button>
+
+            <div class="my-1 h-px bg-border"></div>
+
+            <a
+              href={`/raw/${doc.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              role="menuitem"
+              onclick={() => (exportOpen = false)}
+              class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:bg-bg-muted"
+            >
+              <BiMarkdown class="size-3.5 text-fg-subtle" />
+              <span>Lihat Raw Markdown</span>
+            </a>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                exportOpen = false
+                infoOpen = !infoOpen
+              }}
+              class="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:bg-bg-muted"
+            >
+              <LucideInfo class="size-3.5 text-fg-subtle" />
+              <span>Informasi Dokumen</span>
+            </button>
+          </div>
+        {/if}
       </div>
 
       {#if infoOpen}
@@ -696,74 +1202,112 @@
     </div>
   {/if}
 
-  <article bind:this={articleRef} class="doc-prose">
+  <article
+    bind:this={articleRef}
+    {@attach attachInteractiveTodos}
+    class={cn(
+      'doc-prose transition-[font-size,line-height] duration-200',
+      readingStore.maxWidthClass
+    )}
+    style={`font-size: ${readingStore.fontSizeCss}; line-height: ${readingStore.lineHeightCss};`}
+  >
     {@html doc.html}
   </article>
 
-  <div class="mt-10 border-t border-border pt-6">
-    {#if backlinks.length > 0}
-      <div class="mb-6">
-        <p class="mb-2.5 text-xs font-semibold tracking-wider text-fg-subtle uppercase">
-          Dirujuk oleh ({backlinks.length})
-        </p>
-        <div class="flex flex-wrap gap-2">
-          {#each backlinks as bl (bl.slug)}
-            <a
-              href={nodeHref(bl.slug)}
-              class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg-muted/60 px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:border-accent-strong hover:text-accent-strong motion-reduce:transition-none"
-            >
-              <LucideLink class="size-3 shrink-0 text-fg-subtle" />
-              <span>{bl.title}</span>
-            </a>
-          {/each}
-        </div>
-      </div>
-    {/if}
-
-    <p class="mb-6 text-xs text-fg-subtle">Terakhir diperbarui: {formattedDate}</p>
-
-    <div class="grid grid-cols-2 divide-x divide-border border-t border-border">
-      {#if prevDoc}
-        <a
-          href={nodeHref(prevDoc.slug)}
-          class="group flex min-w-0 flex-col py-3.5 pr-3 transition-colors hover:text-accent-strong motion-reduce:transition-none sm:py-4 sm:pr-5"
+  {#if docTags.length > 0 || backlinks.length > 0 || prevDoc || nextDoc}
+    <div class="mt-10 space-y-6">
+      {#if docTags.length > 0 || backlinks.length > 0}
+        <div
+          class={cn(
+            'grid gap-6 border-t border-border pt-6',
+            docTags.length > 0 && backlinks.length > 0 ? 'sm:grid-cols-2' : 'grid-cols-1'
+          )}
         >
-          <span class="mb-1 inline-flex items-center gap-1.5 text-[11px] text-fg-subtle">
-            <LucideArrowLeft
-              class="size-3 shrink-0 transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none"
-            />
-            <span>Sebelumnya</span>
-          </span>
-          <span
-            class="line-clamp-1 text-xs font-medium text-fg transition-colors group-hover:text-accent-strong sm:line-clamp-2 sm:text-sm"
-          >
-            {prevDoc.title}
-          </span>
-        </a>
-      {:else}
-        <div class="py-3.5 pr-3 sm:py-4 sm:pr-5"></div>
+          {#if docTags.length > 0}
+            <div>
+              <p class="mb-2.5 text-[10px] font-semibold tracking-wider text-fg-subtle uppercase">
+                Tag
+              </p>
+              <div class="flex flex-wrap items-center gap-1.5">
+                {#each docTags as tag (tag)}
+                  <a
+                    href={`/tags?tag=${encodeURIComponent(tag)}`}
+                    class="inline-flex items-center rounded-md border border-border/80 bg-bg-muted/40 px-2 py-0.5 font-mono text-[11px] font-medium text-fg-muted transition-colors hover:border-accent-strong hover:bg-accent-soft hover:text-accent-strong motion-reduce:transition-none"
+                  >
+                    <span class="text-accent-strong">#</span>{tag}
+                  </a>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
+          {#if backlinks.length > 0}
+            <div>
+              <p class="mb-2.5 text-[10px] font-semibold tracking-wider text-fg-subtle uppercase">
+                Dirujuk oleh ({backlinks.length})
+              </p>
+              <ul class="space-y-1.5">
+                {#each backlinks as bl (bl.slug)}
+                  <li>
+                    <a
+                      href={nodeHref(bl.slug)}
+                      class="inline-flex items-center gap-1.5 text-xs font-medium text-fg-muted transition-colors hover:text-accent-strong motion-reduce:transition-none"
+                    >
+                      <LucideLink class="size-3 shrink-0 text-fg-subtle" />
+                      <span class="underline-offset-2 hover:underline">{bl.title}</span>
+                    </a>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+        </div>
       {/if}
 
-      {#if nextDoc}
-        <a
-          href={nodeHref(nextDoc.slug)}
-          class="group flex min-w-0 flex-col items-end py-3.5 pl-3 text-right transition-colors hover:text-accent-strong motion-reduce:transition-none sm:py-4 sm:pl-5"
-        >
-          <span class="mb-1 inline-flex items-center gap-1.5 text-[11px] text-fg-subtle">
-            <span>Berikutnya</span>
-            <LucideArrowRight
-              class="size-3 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
-            />
-          </span>
-          <span
-            class="line-clamp-1 text-xs font-medium text-fg transition-colors group-hover:text-accent-strong sm:line-clamp-2 sm:text-sm"
-          >
-            {nextDoc.title}
-          </span>
-        </a>
-      {:else}
-        <div class="py-3.5 pl-3 sm:py-4 sm:pl-5"></div>
+      {#if prevDoc || nextDoc}
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {#if prevDoc}
+            <a
+              href={nodeHref(prevDoc.slug)}
+              class="group flex min-w-0 flex-col rounded-xl border border-border bg-bg-elevated px-4 py-3.5 transition-colors hover:border-accent-strong/50 hover:bg-bg-muted/40 motion-reduce:transition-none"
+            >
+              <span class="mb-1 inline-flex items-center gap-1.5 text-[11px] text-fg-subtle">
+                <LucideArrowLeft
+                  class="size-3 shrink-0 transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none"
+                />
+                <span>Sebelumnya</span>
+              </span>
+              <span
+                class="line-clamp-1 text-sm font-medium text-fg transition-colors group-hover:text-accent-strong"
+              >
+                {prevDoc.title}
+              </span>
+            </a>
+          {/if}
+
+          {#if nextDoc}
+            <a
+              href={nodeHref(nextDoc.slug)}
+              class={cn(
+                'group flex min-w-0 flex-col items-end rounded-xl border border-border bg-bg-elevated px-4 py-3.5 text-right transition-colors hover:border-accent-strong/50 hover:bg-bg-muted/40 motion-reduce:transition-none',
+                !prevDoc && 'sm:col-start-2'
+              )}
+            >
+              <span class="mb-1 inline-flex items-center gap-1.5 text-[11px] text-fg-subtle">
+                <span>Berikutnya</span>
+                <LucideArrowRight
+                  class="size-3 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                />
+              </span>
+              <span
+                class="line-clamp-1 text-sm font-medium text-fg transition-colors group-hover:text-accent-strong"
+              >
+                {nextDoc.title}
+              </span>
+            </a>
+          {/if}
+        </div>
       {/if}
     </div>
-  </div>
+  {/if}
 </UIContainer>

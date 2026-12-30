@@ -116,11 +116,11 @@ DOCVELT_PORT=8080 DOCVELT_ORIGIN=https://docs.domainmu.com docker compose up -d 
 
 ### Volume Persisten & Label Dozzle
 
-`docker-compose.yml` sudah memetakan folder lokal agar dokumen & unggahan tetap aman meski container dibuat ulang:
+`docker-compose.yml` memetakan folder data eksternal (`${DOCVELT_DATA_DIR:-../md-docs}`) agar dokumen, unggahan, dan repo kode tetap terpisah rapi:
 
-- `./content:/app/content`
-- `./static/files:/app/static/files`
-- `./static/images:/app/static/images`
+- `../md-docs/content:/app/content`
+- `../md-docs/files:/app/static/files`
+- `../md-docs/images:/app/static/images`
 
 Serta dilengkapi label **Dozzle**:
 
@@ -144,6 +144,60 @@ docker run -d \
   --label "dev.dozzle.url=http://localhost:3479" \
   docvelt:latest
 ```
+
+### Sinkronisasi Google Drive (Opsional via `rclone`)
+
+`docker-compose.yml` menyediakan sidecar opsional `rclone-gdrive` (di bawah profile `gdrive`) untuk menyinkronkan `./content`, `./static/files`, dan `./static/images` ke Google Drive secara berkala tanpa mengubah kode aplikasi.
+
+#### 1. Buat konfigurasi `rclone` (sekali di awal)
+
+Folder `./rclone/` sudah masuk `.gitignore` agar token OAuth tidak pernah ter-commit ke Git.
+
+```bash
+mkdir -p rclone
+docker run --rm -it \
+  -v "$(pwd)/rclone:/config/rclone" \
+  rclone/rclone:latest config
+```
+
+Ikuti wizard di terminal:
+- Pilih `n` (New remote) → beri nama **`gdrive`**.
+- Pilih tipe penyimpanan **`drive`** (Google Drive).
+- Ikuti petunjuk autentikasi OAuth hingga selesai, lalu simpan (`y`) dan keluar (`q`).
+
+#### 2. Jalankan `.docvelt` + `rclone-gdrive`
+
+```bash
+docker compose --profile gdrive up -d --build
+
+# Lihat log sinkronisasi
+docker compose --profile gdrive logs -f rclone-gdrive
+```
+
+#### 3. Konfigurasi opsional melalui environment variable
+
+| Variable               | Default          | Keterangan                                                                            |
+| ---------------------- | ---------------- | ------------------------------------------------------------------------------------- |
+| `GDRIVE_REMOTE`        | `gdrive:docvelt` | Nama remote & folder tujuan di Google Drive.                                          |
+| `GDRIVE_SYNC_INTERVAL` | `300`            | Interval sinkronisasi dalam detik (`300` = 5 menit).                                  |
+| `GDRIVE_SYNC_MODE`     | `backup`         | `backup` (satu arah: lokal → Drive, aman) atau `bisync` (dua arah: lokal ↔ Drive).   |
+
+Contoh menjalankan dengan interval 2 menit:
+
+```bash
+GDRIVE_REMOTE=gdrive:backup-docvelt GDRIVE_SYNC_INTERVAL=120 docker compose --profile gdrive up -d
+```
+
+> **Catatan untuk mode `bisync` (dua arah):** sebelum menyalakan container pertama kali dengan `GDRIVE_SYNC_MODE=bisync`, jalankan inisialisasi `--resync` sekali:
+>
+> ```bash
+> docker run --rm \
+>   -v "$(pwd)/rclone:/config/rclone" \
+>   -v "$(pwd)/content:/data/content" \
+>   -v "$(pwd)/static/files:/data/static/files" \
+>   -v "$(pwd)/static/images:/data/static/images" \
+>   rclone/rclone:latest bisync /data gdrive:docvelt --resync --exclude "**/.gitkeep" --create-empty-src-dirs
+> ```
 
 ---
 

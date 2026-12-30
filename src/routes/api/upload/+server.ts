@@ -1,9 +1,10 @@
 import { json } from '@sveltejs/kit'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { IMAGES_DIR } from '$lib/server/paths'
 import type { RequestHandler } from './$types'
 
-const UPLOAD_DIR = path.resolve(process.cwd(), 'static', 'images')
+const UPLOAD_DIR = IMAGES_DIR
 const MAX_SIZE_BYTES = 5 * 1024 * 1024
 
 const ALLOWED_MIME_EXT: Record<string, string> = {

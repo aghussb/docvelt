@@ -1,6 +1,5 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
-  import { page } from '$app/state'
   import { Debounced, onClickOutside } from 'runed'
   import { fade, scale } from 'svelte/transition'
   import { apiSearchDocs } from '$lib/api/docs'
@@ -10,10 +9,10 @@
   import LucideTag from '$lib/components/icons/lucide/LucideTag.svelte'
   import LucideX from '$lib/components/icons/lucide/LucideX.svelte'
   import UIScrollArea from '$lib/components/ui/UIScrollArea.svelte'
+  import { recentDocsStore } from '$lib/stores/recent.svelte'
   import { uiStore } from '$lib/stores/ui.svelte'
   import type { DocListItem } from '$lib/types/docs'
   import { cn } from '$lib/utils/cn'
-  import { fuzzyFilter } from '$lib/utils/fuzzy'
 
   interface PagefindResultItem {
     url: string
@@ -31,20 +30,47 @@
   let panelRef = $state<HTMLElement>()
   let inputRef = $state<HTMLInputElement>()
   let query = $state('')
-  const debouncedQuery = new Debounced(() => query, 220)
+  const debouncedQuery = new Debounced(() => query, 120)
 
+  const TAG_PREVIEW_LIMIT = 6
   let results = $state<DocListItem[]>([])
+  let allDocsCache = $state<DocListItem[]>([])
+  let lastMatchedQuery = $state('')
   let selectedTag = $state<string | null>(null)
+  let selectedCollection = $state<string | null>(null)
+  let showAllTags = $state(false)
   let loading = $state(false)
 
-  const availableTags = $derived(
-    Array.from(new Set(results.flatMap((item) => item.tags ?? []))).sort()
+  const availableCollections = $derived(
+    Array.from(new Set(allDocsCache.map((item) => item.slug.split('/')[0]).filter(Boolean))).sort()
   )
+  const availableTags = $derived.by(() => {
+    const counts = new Map<string, number>()
+    for (const item of allDocsCache) {
+      for (const tag of item.tags ?? []) {
+        counts.set(tag, (counts.get(tag) ?? 0) + 1)
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([tag]) => tag)
+  })
+  const visibleTags = $derived.by(() => {
+    if (showAllTags || availableTags.length <= TAG_PREVIEW_LIMIT) return availableTags
+    const top = availableTags.slice(0, TAG_PREVIEW_LIMIT)
+    if (selectedTag && !top.includes(selectedTag))
+      return [selectedTag, ...top.slice(0, TAG_PREVIEW_LIMIT - 1)]
+    return top
+  })
+  const hiddenTagCount = $derived(Math.max(0, availableTags.length - visibleTags.length))
   const visibleResults = $derived(
-    selectedTag ? results.filter((item) => (item.tags ?? []).includes(selectedTag!)) : results
+    results.filter((item) => {
+      if (selectedTag && !(item.tags ?? []).includes(selectedTag)) return false
+      if (selectedCollection && item.slug.split('/')[0] !== selectedCollection) return false
+      return true
+    })
   )
   let sourceLabel = $state<'pagefind' | 'live'>('live')
-  const readOnly = $derived(Boolean(page.data.readOnly))
   let activeIndex = $state(0)
   let pagefindApi: PagefindInstance | null = null
   let pagefindChecked = false
@@ -85,22 +111,84 @@
     return cleaned || 'index'
   }
 
+  function strictFilterDocs(pool: DocListItem[], rawQuery: string): DocListItem[] {
+    const tokens = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) return pool
+    return pool
+      .map((item) => {
+        const title = item.title.toLowerCase()
+        const slug = item.slug.toLowerCase()
+        const tags = (item.tags ?? []).join(' ').toLowerCase()
+        const desc = item.description.toLowerCase()
+        const excerpt = item.excerpt.toLowerCase()
+        const haystack = `${title} ${slug} ${tags} ${desc} ${excerpt}`
+        if (!tokens.every((t) => haystack.includes(t))) return null
+        let score = 0
+        for (const t of tokens) {
+          if (title === t) score += 100
+          else if (title.startsWith(t)) score += 60
+          else if (title.includes(t)) score += 40
+          else if (slug.includes(t)) score += 25
+          else if (tags.includes(t)) score += 20
+          else if (desc.includes(t)) score += 10
+          else score += 5
+        }
+        return { item, score }
+      })
+      .filter((entry): entry is { item: DocListItem; score: number } => entry !== null)
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.item)
+  }
+
+  function filterCachedDocs(rawQuery: string): DocListItem[] {
+    return strictFilterDocs(allDocsCache, rawQuery)
+  }
+
   $effect(() => {
     if (uiStore.searchOpen) {
       queueMicrotask(() => inputRef?.focus())
+      // Preload lightweight full index once on open for 0ms instant filtering
+      void apiSearchDocs('').then((res) => {
+        if (res.success && uiStore.searchOpen) {
+          allDocsCache = res.data
+          if (!query.trim()) {
+            results = res.data
+            lastMatchedQuery = ''
+          } else if (lastMatchedQuery !== query.trim()) {
+            results = filterCachedDocs(query)
+            activeIndex = 0
+          }
+        }
+      })
     } else {
       query = ''
+      lastMatchedQuery = ''
       selectedTag = null
+      selectedCollection = null
+      showAllTags = false
       activeIndex = 0
     }
   })
 
+  // When modal opens, preload full lightweight index once (0ms instant filtering, zero flicker)
   $effect(() => {
     if (!uiStore.searchOpen) return
+    const liveQ = query.trim()
+    if (allDocsCache.length > 0) {
+      loading = false
+      if (!liveQ) {
+        results = allDocsCache
+        lastMatchedQuery = ''
+      } else {
+        results = filterCachedDocs(liveQ)
+        lastMatchedQuery = liveQ
+      }
+      activeIndex = 0
+      return
+    }
     const q = debouncedQuery.current.trim()
     const controller = new AbortController()
     let cancelled = false
-
     loading = true
 
     ;(async () => {
@@ -110,52 +198,27 @@
           if (pf && !cancelled) {
             const pfRes = await pf.search(q)
             const items = await Promise.all(pfRes.results.slice(0, 15).map((r) => r.data()))
-            if (!cancelled) {
+            if (!cancelled && query.trim() === q) {
               results = items.map((item) => ({
                 slug: urlToSlug(item.url),
                 title: item.meta?.title ?? urlToSlug(item.url),
                 description: '',
                 excerpt: stripHtml(item.excerpt)
               }))
+              lastMatchedQuery = q
               sourceLabel = 'pagefind'
               activeIndex = 0
-              loading = false
               return
             }
           }
         }
 
-        if (readOnly) {
-          if (!cancelled) {
-            results = []
-            sourceLabel = 'pagefind'
-            activeIndex = 0
-            loading = false
-          }
-          return
-        }
-
-        const res = await apiSearchDocs(q, controller.signal)
+        const res = await apiSearchDocs('', controller.signal)
         if (!cancelled && res.success) {
-          let nextResults = res.data
-          // Fuzzy fallback if exact server substring search returned nothing
-          if (q.length > 0 && nextResults.length === 0) {
-            const allRes = await apiSearchDocs('', controller.signal)
-            if (!cancelled && allRes.success) {
-              nextResults = fuzzyFilter(
-                allRes.data,
-                q,
-                (item) => `${item.title} ${item.slug} ${item.description} ${item.excerpt}`
-              )
-            }
-          } else if (q.length > 0) {
-            nextResults = fuzzyFilter(
-              nextResults,
-              q,
-              (item) => `${item.title} ${item.slug} ${item.description}`
-            )
-          }
-          results = nextResults
+          allDocsCache = res.data
+          const currentQ = query.trim()
+          results = currentQ ? strictFilterDocs(res.data, currentQ) : res.data
+          lastMatchedQuery = currentQ
           sourceLabel = 'live'
           activeIndex = 0
         }
@@ -217,17 +280,45 @@
     goto(target)
   }
 
-  function handleInputKeydown(event: KeyboardEvent) {
-    if (visibleResults.length === 0) return
-    if (event.key === 'ArrowDown') {
+  async function handleInputKeydown(event: KeyboardEvent) {
+    if (event.key === 'ArrowDown' && visibleResults.length > 0) {
       event.preventDefault()
       activeIndex = (activeIndex + 1) % visibleResults.length
-    } else if (event.key === 'ArrowUp') {
+    } else if (event.key === 'ArrowUp' && visibleResults.length > 0) {
       event.preventDefault()
       activeIndex = (activeIndex - 1 + visibleResults.length) % visibleResults.length
-    } else if (event.key === 'Enter' && visibleResults[activeIndex]) {
+    } else if (event.key === 'Enter') {
       event.preventDefault()
-      selectResult(visibleResults[activeIndex])
+      const liveQ = query.trim()
+      // If user typed fast and pressed Enter before async search finished, resolve against latest query!
+      if (liveQ && lastMatchedQuery !== liveQ) {
+        if (allDocsCache.length > 0) {
+          const instant = filterCachedDocs(liveQ).filter((item) => {
+            if (selectedTag && !(item.tags ?? []).includes(selectedTag)) return false
+            if (selectedCollection && item.slug.split('/')[0] !== selectedCollection) return false
+            return true
+          })
+          if (instant[0]) {
+            selectResult(instant[0])
+            return
+          }
+        }
+        const res = await apiSearchDocs(liveQ)
+        if (res.success && res.data.length > 0) {
+          const ranked = strictFilterDocs(res.data, liveQ)
+          if (ranked[0]) {
+            selectResult(ranked[0])
+            return
+          }
+        }
+        // Keep modal open on 0 matches — never jump to an unrelated doc
+        results = []
+        lastMatchedQuery = liveQ
+        return
+      }
+      if (visibleResults[activeIndex]) {
+        selectResult(visibleResults[activeIndex])
+      }
     }
   }
 </script>
@@ -283,32 +374,65 @@
         </button>
       </div>
 
-      {#if availableTags.length > 0}
+      {#if availableCollections.length > 1 || availableTags.length > 0}
         <div
           class="flex flex-wrap items-center gap-1.5 border-b border-border bg-bg-muted/30 px-4 py-2"
         >
-          <LucideTag class="size-3 shrink-0 text-fg-subtle" />
-          {#each availableTags as tag (tag)}
+          {#if availableCollections.length > 1}
+            {#each availableCollections as col (col)}
+              <button
+                type="button"
+                onclick={() => {
+                  selectedCollection = selectedCollection === col ? null : col
+                  activeIndex = 0
+                }}
+                class={cn(
+                  'cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors motion-reduce:transition-none',
+                  selectedCollection === col
+                    ? 'border-sky-500/50 bg-sky-500/15 text-sky-400'
+                    : 'border-border bg-bg text-fg-muted hover:text-fg'
+                )}
+              >
+                {col}/
+              </button>
+            {/each}
+          {/if}
+          {#if availableTags.length > 0}
+            <LucideTag class="ml-1 size-3 shrink-0 text-fg-subtle" />
+            {#each visibleTags as tag (tag)}
+              <button
+                type="button"
+                onclick={() => {
+                  selectedTag = selectedTag === tag ? null : tag
+                  activeIndex = 0
+                }}
+                class={cn(
+                  'cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors motion-reduce:transition-none',
+                  selectedTag === tag
+                    ? 'border-accent-strong bg-accent-soft text-accent-strong'
+                    : 'border-border bg-bg text-fg-muted hover:text-fg'
+                )}
+              >
+                {tag}
+              </button>
+            {/each}
+            {#if availableTags.length > TAG_PREVIEW_LIMIT}
+              <button
+                type="button"
+                onclick={() => (showAllTags = !showAllTags)}
+                class="cursor-pointer rounded-full border border-dashed border-border-strong px-2 py-0.5 text-[11px] font-medium text-fg-subtle transition-colors hover:border-accent-strong hover:text-accent-strong motion-reduce:transition-none"
+              >
+                {showAllTags ? 'Lebih sedikit' : `+${hiddenTagCount} lainnya`}
+              </button>
+            {/if}
+          {/if}
+          {#if selectedTag || selectedCollection}
             <button
               type="button"
               onclick={() => {
-                selectedTag = selectedTag === tag ? null : tag
-                activeIndex = 0
+                selectedTag = null
+                selectedCollection = null
               }}
-              class={cn(
-                'cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors motion-reduce:transition-none',
-                selectedTag === tag
-                  ? 'border-accent-strong bg-accent-soft text-accent-strong'
-                  : 'border-border bg-bg text-fg-muted hover:text-fg'
-              )}
-            >
-              {tag}
-            </button>
-          {/each}
-          {#if selectedTag}
-            <button
-              type="button"
-              onclick={() => (selectedTag = null)}
               class="ml-auto cursor-pointer text-[11px] text-fg-subtle hover:text-fg"
             >
               Reset
@@ -318,6 +442,39 @@
       {/if}
 
       <UIScrollArea class="max-h-[50vh] flex-1 p-2">
+        {#if !query.trim() && recentDocsStore.items.length > 0}
+          <div class="mb-2 border-b border-border pb-2">
+            <div class="flex items-center justify-between px-3 py-1">
+              <span class="text-[10px] font-semibold tracking-wider text-fg-subtle uppercase">
+                Terakhir Dibaca
+              </span>
+              <button
+                type="button"
+                onclick={() => recentDocsStore.clear()}
+                class="cursor-pointer text-[10px] text-fg-subtle hover:text-fg"
+              >
+                Hapus
+              </button>
+            </div>
+            <ul class="space-y-0.5">
+              {#each recentDocsStore.items as rec (rec.slug)}
+                <li>
+                  <button
+                    type="button"
+                    onclick={() => {
+                      uiStore.closeSearch()
+                      void goto(`/docs/${rec.slug}`)
+                    }}
+                    class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-xs text-fg transition-colors hover:bg-bg-muted"
+                  >
+                    <span class="truncate font-medium">{rec.title}</span>
+                    <span class="shrink-0 font-mono text-[10px] text-fg-subtle">{rec.slug}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
         {#if visibleResults.length === 0 && !loading}
           <div class="px-4 py-10 text-center text-sm text-fg-subtle">
             Tidak ada dokumen yang cocok dengan "{query}".

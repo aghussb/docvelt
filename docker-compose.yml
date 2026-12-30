@@ -14,10 +14,74 @@ services:
       ORIGIN: ${DOCVELT_ORIGIN:-http://localhost:${DOCVELT_PORT:-3479}}
       BODY_SIZE_LIMIT: 30M
     volumes:
-      - ./content:/app/content
-      - ./static/files:/app/static/files
-      - ./static/images:/app/static/images
+      - ${DOCVELT_DATA_DIR:-../md-docs}/content:/app/content
+      - ${DOCVELT_DATA_DIR:-../md-docs}/files:/app/static/files
+      - ${DOCVELT_DATA_DIR:-../md-docs}/images:/app/static/images
     security_opt:
       - no-new-privileges:true
     labels:
       - 'dev.dozzle.url=http://localhost:${DOCVELT_PORT:-3479}'
+
+  # Opsional: sinkronisasi otomatis ke Google Drive memakai rclone
+  # Aktifkan dengan: docker compose --profile gdrive up -d --build
+  rclone-gdrive:
+    container_name: docvelt-rclone-gdrive
+    image: rclone/rclone:latest
+    profiles:
+      - gdrive
+    restart: unless-stopped
+    depends_on:
+      - docvelt
+    environment:
+      GDRIVE_REMOTE: ${GDRIVE_REMOTE:-docvelt:docvelt}
+      GDRIVE_SYNC_INTERVAL: ${GDRIVE_SYNC_INTERVAL:-300}
+      GDRIVE_SYNC_MODE: ${GDRIVE_SYNC_MODE:-backup}
+    volumes:
+      - ./rclone:/config/rclone
+      - ${DOCVELT_DATA_DIR:-../md-docs}/content:/data/content
+      - ${DOCVELT_DATA_DIR:-../md-docs}/files:/data/static/files
+      - ${DOCVELT_DATA_DIR:-../md-docs}/images:/data/static/images
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        if [ ! -f /config/rclone/rclone.conf ]; then
+          echo "[rclone] File /config/rclone/rclone.conf belum ada. Jalankan setup sesuai README terlebih dahulu."
+          exit 1
+        fi
+        echo "[rclone] Sinkronisasi aktif -> remote=$${GDRIVE_REMOTE} mode=$${GDRIVE_SYNC_MODE} interval=$${GDRIVE_SYNC_INTERVAL}s"
+        while true; do
+          TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if [ "$${GDRIVE_SYNC_MODE}" = "bisync" ]; then
+            if rclone bisync /data "$${GDRIVE_REMOTE}" \
+              --exclude "**/.gitkeep" \
+              --exclude "**/.git/**" \
+              --exclude "**/.rclone-status.json" \
+              --create-empty-src-dirs \
+              --conflict-resolve newer \
+              --transfers 4 \
+              --checkers 8 \
+              --log-level INFO; then
+              printf '{"status":"ok","mode":"bisync","remote":"%s","lastSync":"%s","interval":%s}\n' "$${GDRIVE_REMOTE}" "$${TS}" "$${GDRIVE_SYNC_INTERVAL}" > /data/content/.rclone-status.json
+            else
+              printf '{"status":"error","mode":"bisync","remote":"%s","lastAttempt":"%s","interval":%s}\n' "$${GDRIVE_REMOTE}" "$${TS}" "$${GDRIVE_SYNC_INTERVAL}" > /data/content/.rclone-status.json
+              echo "[rclone] bisync gagal (jika baru pertama kali, jalankan --resync dulu)"
+            fi
+          else
+            if rclone sync /data "$${GDRIVE_REMOTE}" \
+              --exclude "**/.gitkeep" \
+              --exclude "**/.git/**" \
+              --exclude "**/.rclone-status.json" \
+              --create-empty-src-dirs \
+              --transfers 4 \
+              --checkers 8 \
+              --log-level INFO; then
+              printf '{"status":"ok","mode":"backup","remote":"%s","lastSync":"%s","interval":%s}\n' "$${GDRIVE_REMOTE}" "$${TS}" "$${GDRIVE_SYNC_INTERVAL}" > /data/content/.rclone-status.json
+            else
+              printf '{"status":"error","mode":"backup","remote":"%s","lastAttempt":"%s","interval":%s}\n' "$${GDRIVE_REMOTE}" "$${TS}" "$${GDRIVE_SYNC_INTERVAL}" > /data/content/.rclone-status.json
+              echo "[rclone] sync backup gagal, mencoba lagi pada jadwal berikutnya"
+            fi
+          fi
+          sleep "$${GDRIVE_SYNC_INTERVAL}"
+        done

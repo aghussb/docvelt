@@ -14,7 +14,9 @@ import type {
 import { renderMarkdown, type RenderedMarkdown } from '$lib/utils/markdown'
 import { titleFromSlug } from '$lib/utils/slugify'
 
-const CONTENT_ROOT = path.resolve(process.cwd(), 'content')
+import { CONTENT_DIR, FILES_DIR, IMAGES_DIR } from './paths'
+
+const CONTENT_ROOT = CONTENT_DIR
 
 interface CachedFileEntry {
   mtimeMs: number
@@ -135,9 +137,20 @@ function parseMeta(raw: string, fallbackSlug: string): { meta: DocMeta; body: st
         .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
         .map((t) => t.trim().toLowerCase())
     : []
+  const rawIcon = typeof parsed.data.icon === 'string' ? parsed.data.icon.trim().toLowerCase() : ''
+  const icon = /^(lucide|devicon):[a-z0-9-]+$/.test(rawIcon) ? rawIcon : undefined
+  const rawColor = typeof parsed.data.color === 'string' ? parsed.data.color.trim() : ''
+  const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : undefined
 
   return {
-    meta: { title, description, order, tags },
+    meta: {
+      title,
+      description,
+      order,
+      tags,
+      ...(icon ? { icon } : {}),
+      ...(color ? { color } : {})
+    },
     body: parsed.content
   }
 }
@@ -261,12 +274,16 @@ export async function getCollections(): Promise<import('$lib/types/docs').DocCol
     const indexFile = await resolveFolderIndexFile(dirPath)
     let title = titleFromSlug(id)
     let description = ''
+    let icon: string | undefined
+    let color: string | undefined
 
     if (indexFile) {
       try {
         const { meta } = await readParsedFile(indexFile, id)
         title = meta.title
         description = meta.description
+        icon = meta.icon
+        color = meta.color
       } catch {
         // No readable index file in collection
       }
@@ -277,7 +294,15 @@ export async function getCollections(): Promise<import('$lib/types/docs').DocCol
     const firstDoc = flattenDocTree(tree)[0]
     const href = firstDoc ? `/docs/${firstDoc.slug}` : `/docs/${id}`
 
-    collections.push({ id, title, description, pageCount, href })
+    collections.push({
+      id,
+      title,
+      description,
+      ...(icon ? { icon } : {}),
+      ...(color ? { color } : {}),
+      pageCount,
+      href
+    })
   }
 
   return collections.sort((a, b) => a.title.localeCompare(b.title, 'id'))
@@ -382,6 +407,84 @@ export async function createDoc(input: {
   return created
 }
 
+function extractLocalAssetUrls(markdown: string): Set<string> {
+  const found = new Set<string>()
+  const regex = /\/(?:images|files)\/([^\s"')\]>?#]+)/g
+  let match: RegExpExecArray | null
+  while ((match = regex.exec(markdown)) !== null) {
+    const raw = match[0]
+    try {
+      found.add(decodeURIComponent(raw))
+    } catch {
+      found.add(raw)
+    }
+  }
+  return found
+}
+
+async function collectAllMarkdownFiles(dir: string): Promise<string[]> {
+  let entries
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const files: string[] = []
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...(await collectAllMarkdownFiles(full)))
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+      files.push(full)
+    }
+  }
+  return files
+}
+
+async function cleanupUnreferencedAssets(removedUrls: string[], excludeFilePath: string) {
+  if (removedUrls.length === 0) return
+
+  const mdFiles = await collectAllMarkdownFiles(CONTENT_ROOT)
+  const stillReferenced = new Set<string>()
+  const excludedResolved = path.resolve(excludeFilePath)
+
+  for (const mdFile of mdFiles) {
+    if (path.resolve(mdFile) === excludedResolved) continue
+    try {
+      const text = await fs.readFile(mdFile, 'utf8')
+      const refs = extractLocalAssetUrls(text)
+      for (const candidate of removedUrls) {
+        if (refs.has(candidate)) stillReferenced.add(candidate)
+      }
+    } catch {
+      // Ignore unreadable files
+    }
+    if (stillReferenced.size === removedUrls.length) return
+  }
+
+  for (const url of removedUrls) {
+    if (stillReferenced.has(url)) continue
+    let baseDir: string | null = null
+    let filename = ''
+    if (url.startsWith('/images/')) {
+      baseDir = IMAGES_DIR
+      filename = path.basename(url.slice('/images/'.length))
+    } else if (url.startsWith('/files/')) {
+      baseDir = FILES_DIR
+      filename = path.basename(url.slice('/files/'.length))
+    }
+    if (!baseDir || !filename || filename === '.gitkeep') continue
+    const targetPath = path.resolve(baseDir, filename)
+    if (!targetPath.startsWith(baseDir + path.sep)) continue
+    try {
+      await fs.unlink(targetPath)
+    } catch {
+      // Ignore ENOENT / already deleted files
+    }
+  }
+}
+
 export async function updateDoc(slug: string, rawContent: string): Promise<DocDocument> {
   const safeSlug = assertSafeSlug(slug) || 'index'
   const filePath = await resolveExistingFile(safeSlug)
@@ -390,12 +493,44 @@ export async function updateDoc(slug: string, rawContent: string): Promise<DocDo
   }
 
   const safePath = assertInsideContentRoot(filePath)
+  const previousRaw = await fs.readFile(safePath, 'utf8')
   await fs.writeFile(safePath, rawContent, 'utf8')
   fileCache.delete(safePath)
+
+  // Clean up local /images/* & /files/* removed in this save (only if unused by all other docs)
+  const oldAssets = extractLocalAssetUrls(previousRaw)
+  const newAssets = extractLocalAssetUrls(rawContent)
+  const removedAssets = Array.from(oldAssets).filter((u) => !newAssets.has(u))
+  if (removedAssets.length > 0) {
+    await cleanupUnreferencedAssets(removedAssets, safePath)
+  }
 
   const updated = await getDocBySlug(safeSlug)
   if (!updated) throw new Error('Gagal membaca ulang dokumen setelah disimpan')
   return updated
+}
+
+export async function reorderDocs(
+  items: Array<{ slug: string; order: number }>
+): Promise<{ updatedCount: number }> {
+  let updatedCount = 0
+  for (const item of items) {
+    const safeSlug = assertSafeSlug(item.slug)
+    if (!safeSlug) continue
+    const filePath = await resolveExistingFile(safeSlug)
+    if (!filePath) continue
+    const safePath = assertInsideContentRoot(filePath)
+    const raw = await fs.readFile(safePath, 'utf8')
+    const parsed = matter(raw)
+    const nextOrder = Math.max(1, Math.round(item.order))
+    if (parsed.data.order === nextOrder) continue
+    const nextData = { ...parsed.data, order: nextOrder }
+    const nextRaw = matter.stringify(parsed.content, nextData)
+    await fs.writeFile(safePath, nextRaw, 'utf8')
+    fileCache.delete(safePath)
+    updatedCount += 1
+  }
+  return { updatedCount }
 }
 
 export async function deleteDoc(slug: string): Promise<void> {
@@ -490,6 +625,8 @@ export async function createCollection(input: {
   id: string
   title: string
   description?: string
+  icon?: string
+  color?: string
 }): Promise<import('$lib/types/docs').DocCollection> {
   await ensureContentRoot()
   const safeId = assertSafeSlug(input.id)
@@ -505,11 +642,16 @@ export async function createCollection(input: {
     if (err instanceof Error && err.message.includes('sudah ada')) throw err
   }
 
+  const cleanIcon = input.icon && /^(lucide|devicon):[a-z0-9-]+$/.test(input.icon) ? input.icon : ''
+  const cleanColor = input.color && /^#[0-9a-fA-F]{6}$/.test(input.color) ? input.color : ''
+
   await fs.mkdir(dirPath, { recursive: true })
   const indexContent = matter.stringify(`# ${input.title.trim()}\n\nTulis dokumentasi di sini.\n`, {
     title: input.title.trim(),
     description: (input.description ?? '').trim(),
-    order: 1
+    order: 1,
+    ...(cleanIcon ? { icon: cleanIcon } : {}),
+    ...(cleanColor ? { color: cleanColor } : {})
   })
   await fs.writeFile(path.join(dirPath, 'index.md'), indexContent, 'utf8')
 
@@ -517,6 +659,8 @@ export async function createCollection(input: {
     id: safeId,
     title: input.title.trim(),
     description: (input.description ?? '').trim(),
+    ...(cleanIcon ? { icon: cleanIcon } : {}),
+    ...(cleanColor ? { color: cleanColor } : {}),
     pageCount: 1,
     href: `/docs/${safeId}`
   }
@@ -524,7 +668,7 @@ export async function createCollection(input: {
 
 export async function renameCollection(
   oldId: string,
-  input: { newId: string; title: string; description?: string }
+  input: { newId: string; title: string; description?: string; icon?: string; color?: string }
 ): Promise<import('$lib/types/docs').DocCollection> {
   await ensureContentRoot()
   const safeOld = assertSafeSlug(oldId)
@@ -557,18 +701,40 @@ export async function renameCollection(
     const raw = await fs.readFile(indexPath, 'utf8')
     const parsed = matter(raw)
     body = parsed.content
-    existingData = parsed.data
+    existingData = { ...parsed.data }
   } catch {
     // create index.md if missing
   }
+
+  const nextIcon =
+    input.icon === undefined
+      ? typeof existingData.icon === 'string'
+        ? existingData.icon
+        : ''
+      : input.icon.trim()
+  const nextColor =
+    input.color === undefined
+      ? typeof existingData.color === 'string'
+        ? existingData.color
+        : ''
+      : input.color.trim()
+
+  const cleanIcon = /^(lucide|devicon):[a-z0-9-]+$/.test(nextIcon) ? nextIcon : ''
+  const cleanColor = /^#[0-9a-fA-F]{6}$/.test(nextColor) ? nextColor : ''
+
+  delete existingData.icon
+  delete existingData.color
 
   const updatedRaw = matter.stringify(body, {
     ...existingData,
     title: input.title.trim(),
     description: (input.description ?? '').trim(),
-    order: typeof existingData.order === 'number' ? existingData.order : 1
+    order: typeof existingData.order === 'number' ? existingData.order : 1,
+    ...(cleanIcon ? { icon: cleanIcon } : {}),
+    ...(cleanColor ? { color: cleanColor } : {})
   })
   await fs.writeFile(indexPath, updatedRaw, 'utf8')
+  fileCache.clear()
 
   const tree = await buildTreeRecursive(newPath, safeNew)
   const flat = flattenDocTree(tree)
@@ -576,6 +742,8 @@ export async function renameCollection(
     id: safeNew,
     title: input.title.trim(),
     description: (input.description ?? '').trim(),
+    ...(cleanIcon ? { icon: cleanIcon } : {}),
+    ...(cleanColor ? { color: cleanColor } : {}),
     pageCount: flat.length,
     href: flat[0] ? `/docs/${flat[0].slug}` : `/docs/${safeNew}`
   }

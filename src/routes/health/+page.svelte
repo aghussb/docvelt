@@ -9,8 +9,28 @@
 
   let { data }: PageProps = $props()
   const report = $derived(data.report)
+  const rclone = $derived(data.rcloneStatus)
+  const orphanAssets = $derived(data.orphanAssets ?? [])
 
-  let activeTab = $state<'broken' | 'orphan'>('broken')
+  let activeTab = $state<'broken' | 'orphan' | 'assets'>('broken')
+
+  function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+
+  function formatSyncTime(iso?: string): string {
+    if (!iso) return 'Belum tercatat'
+    try {
+      return new Intl.DateTimeFormat('id-ID', {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(new Date(iso))
+    } catch {
+      return iso
+    }
+  }
 </script>
 
 <svelte:head>
@@ -60,6 +80,59 @@
     </div>
   </div>
 
+  <!-- Google Drive (rclone) Sync Status -->
+  <div
+    class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated p-4"
+  >
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <span
+          class={rclone.status === 'ok'
+            ? 'size-2 rounded-full bg-emerald-500'
+            : rclone.status === 'error'
+              ? 'size-2 rounded-full bg-rose-500'
+              : 'size-2 rounded-full bg-amber-500'}
+        ></span>
+        <p class="text-sm font-semibold text-fg">Sinkronisasi Google Drive (rclone)</p>
+        <span
+          class="rounded-full border border-border bg-bg-muted px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-fg-subtle"
+        >
+          {rclone.status === 'ok'
+            ? 'Aktif'
+            : rclone.status === 'error'
+              ? 'Gagal Terakhir'
+              : rclone.status === 'waiting'
+                ? 'Menunggu Siklus'
+                : 'Belum Aktif'}
+        </span>
+      </div>
+      <p class="mt-1 text-xs text-fg-muted">
+        {#if rclone.status === 'ok'}
+          Remote <code>{rclone.remote ?? 'docvelt:docvelt'}</code> ({rclone.mode ?? 'backup'}) •
+          Sinkron terakhir: <strong>{formatSyncTime(rclone.lastSync)}</strong>
+          {#if rclone.interval}• interval {rclone.interval}s{/if}
+        {:else if rclone.status === 'error'}
+          Percobaan terakhir gagal pada <strong>{formatSyncTime(rclone.lastAttempt)}</strong>.
+          Periksa koneksi internet atau log <code>rclone-gdrive</code>.
+        {:else if rclone.status === 'waiting'}
+          Konfigurasi <code>rclone.conf</code> terdeteksi. Menunggu siklus sinkronisasi pertama dari
+          container <code>rclone-gdrive</code>.
+        {:else}
+          Jalankan <code>docker compose --profile gdrive up -d</code> untuk mengaktifkan backup otomatis
+          ke Google Drive.
+        {/if}
+      </p>
+    </div>
+
+    <a
+      href="/health"
+      data-sveltekit-reload
+      class="shrink-0 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent-strong hover:text-accent-strong"
+    >
+      Refresh Status
+    </a>
+  </div>
+
   <!-- Tabs -->
   <div class="mb-4 flex items-center gap-2 border-b border-border pb-3">
     <button
@@ -81,6 +154,16 @@
     >
       <LucideFileText class="size-3.5" />
       <span>Orphan Docs ({report.orphanDocs.length})</span>
+    </button>
+    <button
+      type="button"
+      onclick={() => (activeTab = 'assets')}
+      class={activeTab === 'assets'
+        ? 'inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent-strong'
+        : 'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg'}
+    >
+      <LucideAlertTriangle class="size-3.5" />
+      <span>Aset Tak Terpakai ({orphanAssets.length})</span>
     </button>
   </div>
 
@@ -125,41 +208,74 @@
               </p>
             </div>
 
-            {#if !data.readOnly}
-              <a
-                href={`/edit/${item.sourceSlug}`}
-                class="shrink-0 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent-strong hover:text-accent-strong"
-              >
-                Perbaiki
-              </a>
-            {/if}
+            <a
+              href={`/edit/${item.sourceSlug}`}
+              class="shrink-0 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent-strong hover:text-accent-strong"
+            >
+              Perbaiki
+            </a>
           </div>
         {/each}
       </div>
     {/if}
-  {:else if report.orphanDocs.length === 0}
+  {:else if activeTab === 'orphan'}
+    {#if report.orphanDocs.length === 0}
+      <div
+        class="flex flex-col items-center justify-center rounded-2xl border border-border bg-bg-elevated px-6 py-14 text-center"
+      >
+        <LucideCheck class="mb-2 size-6 text-emerald-500" />
+        <p class="text-sm font-semibold text-fg">Tidak ada dokumen yatim!</p>
+      </div>
+    {:else}
+      <div class="grid gap-2 sm:grid-cols-2">
+        {#each report.orphanDocs as doc (doc.slug)}
+          <a
+            href={doc.href}
+            class="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated p-3.5 transition-colors hover:border-accent-strong/50 hover:bg-bg-muted/40"
+          >
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold text-fg">{doc.title}</div>
+              <div class="truncate font-mono text-[11px] text-fg-subtle">content/{doc.slug}.md</div>
+            </div>
+            <span
+              class="shrink-0 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-subtle"
+            >
+              {doc.collection}
+            </span>
+          </a>
+        {/each}
+      </div>
+    {/if}
+  {:else if orphanAssets.length === 0}
     <div
       class="flex flex-col items-center justify-center rounded-2xl border border-border bg-bg-elevated px-6 py-14 text-center"
     >
       <LucideCheck class="mb-2 size-6 text-emerald-500" />
-      <p class="text-sm font-semibold text-fg">Tidak ada dokumen yatim!</p>
+      <p class="text-sm font-semibold text-fg">Semua file di images/ dan files/ terpakai!</p>
     </div>
   {:else}
     <div class="grid gap-2 sm:grid-cols-2">
-      {#each report.orphanDocs as doc (doc.slug)}
+      {#each orphanAssets as asset (asset.url)}
         <a
-          href={doc.href}
-          class="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated p-3.5 transition-colors hover:border-accent-strong/50 hover:bg-bg-muted/40"
+          href={asset.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated p-3.5 transition-colors hover:border-amber-500/50 hover:bg-bg-muted/40"
         >
           <div class="min-w-0">
-            <div class="truncate text-sm font-semibold text-fg">{doc.title}</div>
-            <div class="truncate font-mono text-[11px] text-fg-subtle">content/{doc.slug}.md</div>
+            <div class="truncate font-mono text-xs font-semibold text-fg">{asset.name}</div>
+            <div class="truncate font-mono text-[10px] text-fg-subtle">{asset.url}</div>
           </div>
-          <span
-            class="shrink-0 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-subtle"
-          >
-            {doc.collection}
-          </span>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <span
+              class="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle uppercase"
+            >
+              {asset.kind}
+            </span>
+            <span class="font-mono text-[10px] text-fg-subtle">
+              {formatBytes(asset.sizeBytes)}
+            </span>
+          </div>
         </a>
       {/each}
     </div>

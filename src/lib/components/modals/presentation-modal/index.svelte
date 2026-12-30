@@ -118,7 +118,7 @@
         <span
           class="shrink-0 rounded-md bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap text-accent-strong"
         >
-          <span class="hidden sm:inline">SLIDE </span>{currentIndex + 1} / {totalSlides}
+          <span class="hidden sm:mr-1.5 sm:inline">SLIDE</span>{currentIndex + 1} / {totalSlides}
         </span>
         <span class="truncate text-xs font-medium text-fg-muted sm:text-sm">{payload.title}</span>
       </div>

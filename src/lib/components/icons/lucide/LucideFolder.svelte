@@ -1,12 +1,13 @@
 <script lang="ts">
   import { cn, type ClassValue } from '$lib/utils/cn'
 
-  let props: { class?: ClassValue } = $props()
+  let props: { class?: ClassValue; style?: string } = $props()
 </script>
 
 <!-- Icon from Lucide - https://github.com/lucide-icons/lucide/blob/main/LICENSE -->
 <svg
   class={cn(props.class)}
+  style={props.style}
   xmlns="http://www.w3.org/2000/svg"
   width="1em"
   height="1em"

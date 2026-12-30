@@ -1,12 +1,6 @@
 import { error } from '@sveltejs/kit'
 import { flattenDocTree, getBacklinks, getDocBySlug, getDocTree } from '$lib/server/docs'
-import type { EntryGenerator, PageServerLoad } from './$types'
-
-export const entries: EntryGenerator = async () => {
-  const tree = await getDocTree()
-  const flat = flattenDocTree(tree)
-  return flat.map((item) => ({ slug: item.slug }))
-}
+import type { PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async ({ params, depends, parent }) => {
   depends('app:docs')

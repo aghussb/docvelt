@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { IMAGES_DIR } from '$lib/server/paths'
 import type { RequestHandler } from './$types'
 
-const UPLOAD_DIR = path.resolve(process.cwd(), 'static', 'images')
+const UPLOAD_DIR = IMAGES_DIR
 
 const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',

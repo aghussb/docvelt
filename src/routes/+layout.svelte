@@ -1,6 +1,7 @@
 <script lang="ts">
   import '../app.css'
   import { onNavigate } from '$app/navigation'
+  import { page } from '$app/state'
   import { Toaster } from 'svelte-sonner'
   import Header from '$lib/components/layouts/Header.svelte'
   import CollectionModal from '$lib/components/modals/collection-modal/index.svelte'
@@ -39,7 +40,16 @@
   $effect(() => {
     themeStore.init(data.theme)
     uiStore.initSidebar(data.sidebarCollapsed)
+    uiStore.initLastDoc()
     void bookmarksStore.init()
+  })
+
+  $effect(() => {
+    const pathname = page.url.pathname
+    if (pathname.startsWith('/docs/')) {
+      const docTitle = (page.data as { doc?: { meta?: { title?: string } } }).doc?.meta?.title
+      uiStore.setLastDoc(pathname, docTitle ?? null)
+    }
   })
 
   function handleGlobalKeydown(event: KeyboardEvent) {
@@ -85,19 +95,17 @@
 </div>
 
 <SearchModal />
-{#if !data.readOnly}
-  <CreateDocModal />
-  <DeleteDocModal />
-  <CollectionModal />
-  <MoveDocModal />
-{/if}
+<CreateDocModal />
+<DeleteDocModal />
 <MediaLightbox />
 <DbmlCanvasModal />
 <ExcalidrawModal />
+<CollectionModal />
 <TableModal />
 <FilePreviewModal />
 <PresentationModal />
 <ShortcutsModal />
 <TreeExplorerModal />
+<MoveDocModal />
 
 <Toaster position={isMobile ? 'top-center' : 'bottom-right'} richColors theme={themeStore.mode} />

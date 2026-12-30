@@ -91,6 +91,8 @@ export function validateUpdateDoc(input: unknown): ValidationResult<UpdateDocInp
 }
 
 const COLLECTION_ID_PATTERN = '^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$'
+const COLLECTION_ICON_PATTERN = '^(?:(?:lucide|devicon):[a-z0-9-]+)?$'
+const COLLECTION_COLOR_PATTERN = '^(?:#[0-9a-fA-F]{6})?$'
 
 export const CreateCollectionSchema = Type.Object({
   id: Type.String({
@@ -102,7 +104,9 @@ export const CreateCollectionSchema = Type.Object({
     minLength: 1,
     maxLength: 120
   }),
-  description: Type.Optional(Type.String({ maxLength: 300 }))
+  description: Type.Optional(Type.String({ maxLength: 300 })),
+  icon: Type.Optional(Type.String({ maxLength: 80, pattern: COLLECTION_ICON_PATTERN })),
+  color: Type.Optional(Type.String({ maxLength: 7, pattern: COLLECTION_COLOR_PATTERN }))
 })
 
 export const RenameCollectionSchema = Type.Object({
@@ -115,7 +119,9 @@ export const RenameCollectionSchema = Type.Object({
     minLength: 1,
     maxLength: 120
   }),
-  description: Type.Optional(Type.String({ maxLength: 300 }))
+  description: Type.Optional(Type.String({ maxLength: 300 })),
+  icon: Type.Optional(Type.String({ maxLength: 80, pattern: COLLECTION_ICON_PATTERN })),
+  color: Type.Optional(Type.String({ maxLength: 7, pattern: COLLECTION_COLOR_PATTERN }))
 })
 
 export type CreateCollectionInput = Static<typeof CreateCollectionSchema>

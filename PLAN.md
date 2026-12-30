@@ -1,6 +1,6 @@
 # Rencana Eksekusi Bertahap — `docvelt`
 
-Aplikasi dokumentasi ala **Docus** dengan fitur edit langsung ala **Nuxt UI Editor**, dibangun menggunakan **SvelteKit 3**, **Svelte 5 Runes**, dan **Tailwind CSS v4** (tanpa shadcn), mematuhi penuh aturan boilerplate di `/home/mx/workspace/my/boilerplate-rule/fe-sveltekit/`.
+Aplikasi dokumentasi ala **Docus** dengan fitur edit langsung ala **Nuxt UI Editor**, dibangun menggunakan **SvelteKit 3**, **Svelte 5 Runes**, dan **Tailwind CSS v4** (tanpa shadcn), mematuhi penuh aturan boilerplate SvelteKit (`fe-sveltekit/`).
 
 ## Referensi Proyek
 - **Docus (Default Starter):** https://github.com/nuxt-content/docus/tree/main/.starters/default — acuan struktur dokumentasi, navigasi sidebar, TOC kanan, header, dan tampilan halaman baca.
@@ -89,7 +89,7 @@ Aplikasi dokumentasi ala **Docus** dengan fitur edit langsung ala **Nuxt UI Edit
 - [x] Tambah halaman baru & hapus halaman dari sidebar (dengan modal konfirmasi `Esc` + backdrop close).
 - [x] Pastikan seluruh animasi transisi menghormati `motion-reduce:transition-none`.
 - [x] Tambahkan `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` di `src/hooks.server.ts`.
-- [ ] Jika folder `/home/mx/workspace/my/boilerplate-rule/fe-sveltekit/` dipindah ke dalam proyek, perbarui path di `AGENTS.md`.
+- [x] Pastikan tidak ada path lokal absolut di dokumentasi maupun `AGENTS.md`.
 - [x] Jalankan audit penuh dari `04-code-quality.md`:
   - `npx svelte-kit sync && npx svelte-check --tsconfig ./tsconfig.json`
   - `npx prettier --check .`
